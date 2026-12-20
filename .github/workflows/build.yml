@@ -8,6 +8,12 @@ on:
 jobs:
   build:
     runs-on: windows-latest
+    # NOTE: the `secrets` context cannot be used directly in step `if:`
+    # conditions, so presence flags are mapped into env first.
+    env:
+      HAS_AZURE: ${{ secrets.AZURE_CLIENT_ID != '' }}
+      HAS_SIGNPATH: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
+      HAS_PFX: ${{ secrets.SU_SIGN_PFX_B64 != '' }}
     strategy:
       fail-fast: false
       matrix:
@@ -35,7 +41,7 @@ jobs:
         shell: pwsh
         run: .\scripts\fetch_bundled_winget.ps1
       - name: Import signing certificate (if configured)
-        if: env.SU_SIGN_PFX_B64 != ''
+        if: env.HAS_PFX == 'true'
         shell: pwsh
         env:
           SU_SIGN_PFX_B64: ${{ secrets.SU_SIGN_PFX_B64 }}
@@ -58,7 +64,7 @@ jobs:
       # Optional Azure Trusted Signing (configure AZURE_* secrets + a
       # Trusted Signing account/profile; skipped when unset).
       - name: Sign with Azure Trusted Signing (if configured)
-        if: secrets.AZURE_CLIENT_ID != ''
+        if: env.HAS_AZURE == 'true'
         uses: microsoft/trusted-signing-action@v1
         with:
           azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
@@ -81,7 +87,7 @@ jobs:
       # Foundation (signpath.io). Configure SIGNPATH_* secrets; skipped
       # when unset. The release job prefers these signed artifacts.
       - name: Sign with SignPath (free, if configured)
-        if: secrets.SIGNPATH_API_TOKEN != ''
+        if: env.HAS_SIGNPATH == 'true'
         uses: signpath/github-action-submit-signing-request@v1.1
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
@@ -122,16 +128,18 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [build, build-windows10]
     runs-on: windows-latest
+    env:
+      HAS_SIGNPATH: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
     steps:
       - name: Download signed artifacts (SignPath)
-        if: secrets.SIGNPATH_API_TOKEN != ''
+        if: env.HAS_SIGNPATH == 'true'
         uses: actions/download-artifact@v4
         with:
           pattern: "*-signed"
           path: artifacts
           merge-multiple: true
       - name: Download unsigned artifacts
-        if: secrets.SIGNPATH_API_TOKEN == ''
+        if: env.HAS_SIGNPATH != 'true'
         uses: actions/download-artifact@v4
         with:
           path: artifacts
