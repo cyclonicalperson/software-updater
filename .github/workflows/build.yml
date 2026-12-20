@@ -56,10 +56,10 @@ jobs:
         env:
           SU_SIGN_THUMBPRINT: ${{ env.SU_SIGN_THUMBPRINT }}
         run: |
-          $args = @('-Variant', '${{ matrix.variant }}')
-          if ('${{ matrix.onefile }}' -eq 'true') { $args += '-OneFile' }
-          if ($env:SU_SIGN_THUMBPRINT) { $args += '-Sign' }
-          .\build.ps1 @args
+          $buildArgs = @{ Variant = '${{ matrix.variant }}' }
+          if ('${{ matrix.onefile }}' -eq 'true') { $buildArgs.OneFile = $true }
+          if ($env:SU_SIGN_THUMBPRINT) { $buildArgs.Sign = $true }
+          .\build.ps1 @buildArgs
       - uses: actions/upload-artifact@v4
         id: upload
         with:
