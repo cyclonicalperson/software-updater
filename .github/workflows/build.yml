@@ -11,7 +11,6 @@ jobs:
     # NOTE: the `secrets` context cannot be used directly in step `if:`
     # conditions, so presence flags are mapped into env first.
     env:
-      HAS_AZURE: ${{ secrets.AZURE_CLIENT_ID != '' }}
       HAS_SIGNPATH: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
       HAS_PFX: ${{ secrets.SU_SIGN_PFX_B64 != '' }}
     strategy:
@@ -61,22 +60,6 @@ jobs:
           if ('${{ matrix.onefile }}' -eq 'true') { $args += '-OneFile' }
           if ($env:SU_SIGN_THUMBPRINT) { $args += '-Sign' }
           .\build.ps1 @args
-      # Optional Azure Trusted Signing (configure AZURE_* secrets + a
-      # Trusted Signing account/profile; skipped when unset).
-      - name: Sign with Azure Trusted Signing (if configured)
-        if: env.HAS_AZURE == 'true'
-        uses: microsoft/trusted-signing-action@v1
-        with:
-          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
-          endpoint: ${{ secrets.AZURE_TRUSTED_SIGNING_ENDPOINT }}
-          certificate-profile-name: ${{ secrets.AZURE_CERT_PROFILE }}
-          files-folder: dist
-          files-folder-filter: exe
-          file-digest: SHA256
-          hash-algorithm: SHA256
-          timestamp-rfc3161-url: http://timestamp.acs.microsoft.com
       - uses: actions/upload-artifact@v4
         id: upload
         with:
