@@ -3,20 +3,38 @@ import subprocess
 import asyncio
 from PyQt6.QtCore import QObject, pyqtSignal
 
+import gui_functions as gf
+from gui_functions import winget_cmd
+
 
 class UpdateManager(QObject):
     update_progress = pyqtSignal(int, str)
     update_app_being_processed = pyqtSignal(str)
     completed = pyqtSignal()
 
-    def __init__(self, concurrent_limit):
+    def __init__(self, concurrent_limit, silent=True, accept_agreements=True, timeout_minutes=30,
+                 retry_other_scope=True):
         super().__init__()
+        self.silent = silent
+        self.accept_agreements = accept_agreements
+        self.retry_other_scope = retry_other_scope
+        self.timeout_seconds = timeout_minutes * 60 if timeout_minutes else None
         self.active = True
         self.lock = asyncio.Lock()  # Add a lock for shared variables
         self.semaphore = asyncio.Semaphore(concurrent_limit)  # Limit number of concurrent updates
         self.completed_count = 0  # Initialize count of completed updates
         self.total_apps = 0  # Total number of apps to update
         self.stop_requested = False  # Track whether stopping updates was requested
+        self._processes: set = set()  # live winget subprocesses (for stop/timeout kill)
+
+    def request_stop(self):
+        """Stop flag + actively terminate running winget processes."""
+        self.stop_requested = True
+        for proc in list(self._processes):
+            try:
+                proc.terminate()
+            except Exception:
+                pass
 
     async def check_and_install(self, app_list):
         """Main update process with progress tracking and concurrency control."""
@@ -78,87 +96,159 @@ class UpdateManager(QObject):
         except Exception as e:
             logging.error(f"Error processing {app}: {e}", exc_info=True)
 
+    # Outcomes of a single `winget upgrade` attempt.
+    (SUCCESS, NO_UPGRADE, NOT_FOUND, FAILED,
+     NO_APPLICABLE, NEEDS_ADMIN, CANCELLED, RESTART_REQUIRED, TIMEOUT, VERIFIED) = (
+        "success", "no_upgrade", "not_found", "failed",
+        "no_applicable", "needs_admin", "cancelled", "restart_required", "timeout", "verified")
+
     async def process_app(self, app):
-        """Handle each app update."""
+        """Handle each app update, returning a status the GUI shows verbatim."""
         try:
             logging.info(f"Updating {app['name']} using winget.")
-            updated = await self.winget_update(app)
-            return "Successfully updated" if updated else "No available update"
-
+            outcome = await self.winget_update(app)
+            # SUCCESS alone is only "installer reported success": winget's
+            # installer can exit 0 while making no version change (e.g.
+            # OneDrive: winget log shows "0 changes to ARP"). VERIFIED is
+            # returned only after an immediate per-app version re-check.
+            return {self.SUCCESS: "Installer reported success",
+                    self.VERIFIED: "Successfully updated",
+                    self.NO_UPGRADE: "Already up to date (no available upgrade)",
+                    self.NOT_FOUND: "Could not be updated (package not found by winget)",
+                    self.NO_APPLICABLE: "No applicable upgrade found for this system",
+                    self.NEEDS_ADMIN: "Needs administrator privileges",
+                    self.CANCELLED: "Installation cancelled",
+                    self.RESTART_REQUIRED: "Installed (restart required)",
+                    self.TIMEOUT: "Timed out"}.get(
+                        outcome, "Could not be updated")
         except Exception as e:
             logging.error(f"Error processing {app}: {e}", exc_info=True)
             return "Could not be updated"
 
     async def winget_update(self, app):
-        """Use winget to update apps."""
-        updated = False  # Track if update was successful
-        for option in ['--id', '--name']:
-            if self.stop_requested:
-                logging.info(f"Update stopped during app {app.get('name', 'Unknown')}")
-                return False
+        """Try --id first; fall back to --name only if the id wasn't found.
 
-            if await self.run_winget_update_option(app, option):
-                updated = True
+        If the id matched a package, --name would run the identical
+        installer again - previously that doubled every failure (e.g.
+        ChatGPT's admin error and Viber's no-applicable-upgrade were
+        each attempted/downloaded twice).
+        """
+        outcome = await self.run_winget_update_option(app, "--id")
+        if outcome == self.NOT_FOUND and not self.stop_requested:
+            outcome = await self.run_winget_update_option(app, "--name")
+        # Immediate per-app verification: only a version re-check can
+        # turn "installer reported success" into a confirmed update.
+        if outcome in (self.SUCCESS, self.RESTART_REQUIRED) and not self.stop_requested:
+            if await self._verify_version(app) is True:
+                return self.VERIFIED
+            # Still old (or unknown): retry once with --scope user when
+            # the installer reported success (per-user vs machine).
+            if outcome == self.SUCCESS and self.retry_other_scope and app.get("available"):
+                logging.info(f"{app.get('name')} not yet at {app['available']}; retrying with --scope user")
+                retry = await self.run_winget_update_option(app, "--id", scope="user")
+                if await self._verify_version(app) is True:
+                    return self.VERIFIED
+                if retry == self.RESTART_REQUIRED:
+                    return retry
+        return outcome
 
-        return updated
+    async def _verify_version(self, app):
+        """True/False if winget reports the target/old version, None if unknown."""
+        if not app.get("available"):
+            return None
+        current = await self._installed_version(app)
+        return None if current is None else current == app["available"]
 
-    async def run_winget_update_option(self, app, option):
-        """Runs the winget update command and parses it's output."""
+    async def _installed_version(self, app):
+        """Version winget currently reports for this id (or None)."""
         try:
-            name_or_id = app.get("name" if option == "--name" else "id")
-            if not name_or_id:
-                logging.debug(f"Skipping {option}: no identifier for {app.get('name', 'Unknown')}")
-                return False
+            cmd = winget_cmd("list", "--id", app.get("id", ""), "-e",
+                             "--accept-source-agreements", "--disable-interactivity")
+            process = await asyncio.create_subprocess_exec(
+                *cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                creationflags=subprocess.CREATE_NO_WINDOW)
+            self._processes.add(process)
+            try:
+                out_b, _ = await asyncio.wait_for(process.communicate(),
+                                                  timeout=self.timeout_seconds or 60)
+            finally:
+                self._processes.discard(process)
+            for row in gf._winget_table_rows(out_b.decode("utf-8", "replace")):
+                if len(row) > 2 and row[1] == app.get("id"):
+                    return row[2]
+        except Exception:
+            return None
+        return None
 
-            logging.debug(f"Running winget update: winget upgrade {option} \"{name_or_id}\" --silent")
-            process = await asyncio.create_subprocess_shell(
-                f'winget upgrade {option} "{name_or_id}" --silent',
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
+    async def run_winget_update_option(self, app, option, scope=None):
+        """Run one winget upgrade attempt (argv list, no shell) and classify it."""
+        name_or_id = app.get("name" if option == "--name" else "id")
+        if not name_or_id:
+            return self.NOT_FOUND
+
+        cmd = winget_cmd("upgrade", option, name_or_id)
+        if option == "--id":
+            cmd.append("--exact")
+        if self.silent:
+            cmd.append("--silent")
+        if self.accept_agreements:
+            cmd += ["--accept-source-agreements", "--accept-package-agreements"]
+        if scope:
+            cmd += ["--scope", scope]
+        cmd.append("--disable-interactivity")
+        logging.debug("Running: %s", " ".join(cmd))
+        process = None
+        try:
+            process = await asyncio.create_subprocess_exec(
+                *cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                creationflags=subprocess.CREATE_NO_WINDOW,
             )
-            stdout, stderr = await process.communicate()
-
-            result_stdout = stdout.decode()
-            result_stderr = stderr.decode()
-
-            if "No installed package" in result_stdout or "No available upgrade" in result_stdout:
-                logging.info(f"{app.get('name', 'Unknown')} is already up to date or not installed.")
-                return False
-
-            if "Success" in result_stdout or process.returncode == 0:
-                logging.info(f"Successfully updated {app.get('name', 'Unknown')}")
-                return True
-
-            logging.warning(f"Update for {app.get('name', 'Unknown')} failed: {result_stderr}")
-            return False
-
+            self._processes.add(process)
+            try:
+                stdout_b, stderr_b = await asyncio.wait_for(
+                    process.communicate(), timeout=self.timeout_seconds)
+            except asyncio.TimeoutError:
+                logging.warning(f"Timed out after {self.timeout_seconds}s updating "
+                                f"{app.get('name', 'Unknown')} ({option}); killing winget")
+                try:
+                    process.kill()
+                except Exception:
+                    pass
+                return self.TIMEOUT
         except Exception as e:
             logging.warning(f"Failed using {option} for {app.get('name', 'unknown')}: {e}")
-            return False
+            return self.FAILED
+        finally:
+            if process is not None:
+                self._processes.discard(process)
 
-    def run_update_command(self, command):
-        """Execute a shell command to run updates. This does not need to be async."""
-        try:
-            result = subprocess.run(
-                command,
-                shell=True,
-                check=True,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                timeout=60
-            )
-
-            # Check if the upgrade was successful based on stdout content
-            if "No installed package" in result.stdout or "No available upgrade" in result.stdout:
-                return False
-
-            if "Success" in result.stdout:
-                logging.info(f"Update command succeeded: {command}")
-                return True
-
-            return False
-
-        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
-            logging.warning(f"Command timed out or failed: {command}")
-            return False
+        out = stdout_b.decode("utf-8", "replace")
+        err = stderr_b.decode("utf-8", "replace")
+        combined = out + err
+        # winget exits 0 for "already up to date" too, so check text first;
+        # the old code treated any rc==0/"Success" as a real update.
+        if "No installed package found" in combined or "No package found matching" in combined:
+            return self.NOT_FOUND
+        if "No available upgrade found" in combined or "No newer package versions" in combined:
+            return self.NO_UPGRADE
+        # Distinct, actionable failures seen in practice:
+        if "No applicable upgrade found" in combined:
+            # 0x8a15002b: newer version exists in the source but does
+            # not apply to this OS/arch/requirements (e.g. Viber).
+            return self.NO_APPLICABLE
+        if "administrator privileges are required" in combined or "0x80073d28" in combined.lower():
+            # 0x80073d28: packaged-service registration needs elevation.
+            return self.NEEDS_ADMIN
+        if "You cancelled the installation" in combined:
+            return self.CANCELLED
+        if process.returncode in (3010, 1641):
+            # ERROR_SUCCESS_REBOOT_REQUIRED / ERROR_SUCCESS_REBOOT_INITIATED
+            logging.info(f"{app.get('name', 'Unknown')} installed, restart required (rc={process.returncode})")
+            return self.RESTART_REQUIRED
+        if process.returncode == 0 and "Successfully installed" in combined:
+            logging.info(f"Successfully updated {app.get('name', 'Unknown')}")
+            return self.SUCCESS
+        if process.returncode == 0 and "Success" in combined:
+            return self.SUCCESS
+        logging.warning(f"Update for {app.get('name', 'Unknown')} failed (rc={process.returncode}): {combined.strip()[:500]}")
+        return self.FAILED

@@ -80,6 +80,97 @@ QProgressBar::chunk {
     margin: 1px;
 }
 
+/* Draggable handle between the app list and the log (QSplitter) */
+QSplitter::handle {
+    background-color: #333;
+    height: 6px;
+}
+QSplitter::handle:hover {
+    background-color: #00ADB5;
+}
+QSplitter::handle:pressed {
+    background-color: #02889b;
+}
+
+QCheckBox {
+    color: #ffffff;
+    spacing: 6px;
+}
+QCheckBox::indicator {
+    width: 14px;
+    height: 14px;
+    background-color: #232323;
+    border: 1px solid #555;
+    border-radius: 3px;
+}
+QCheckBox::indicator:checked {
+    background-color: #00ADB5;
+}
+
+QLineEdit {
+    background-color: #232323;
+    color: #ffffff;
+    border: 1px solid #555;
+    border-radius: 4px;
+    padding: 4px 8px;
+    selection-background-color: #00ADB5;
+}
+QLineEdit:focus {
+    border: 1px solid #00ADB5;
+}
+
+QPlainTextEdit {
+    background-color: #202020;
+    color: #f8f8f2;
+    border: 1px solid #333;
+    border-radius: 4px;
+    padding: 5px;
+}
+
+QDialog {
+    background-color: #121212;
+    color: #ffffff;
+}
+
+QMessageBox {
+    background-color: #121212;
+    color: #ffffff;
+}
+QMessageBox QLabel {
+    color: #ffffff;
+}
+
+QSpinBox {
+    background-color: #232323;
+    color: #ffffff;
+    border: 1px solid #555;
+    border-radius: 4px;
+    padding: 4px;
+}
+
+QTabWidget::pane {
+    border: 1px solid #333;
+    background-color: #1e1e1e;
+    border-radius: 6px;
+}
+QTabBar::tab {
+    background-color: #2e2e2e;
+    color: #ffffff;
+    padding: 6px 14px;
+    border: 1px solid #333;
+    border-bottom: none;
+    border-top-left-radius: 6px;
+    border-top-right-radius: 6px;
+}
+QTabBar::tab:selected {
+    background-color: #00ADB5;
+    color: #ffffff;
+    font-weight: bold;
+}
+QTabBar::tab:hover:!selected {
+    background-color: #444;
+}
+
 QStatusBar {
     background-color: #1a1a1a;
     color: #888;

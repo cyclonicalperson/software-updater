@@ -1,0 +1,22 @@
+{
+    "concurrent_updates": 2,
+    "verify_after_update": true,
+    "silent_install": true,
+    "accept_agreements": true,
+    "show_unsupported": true,
+    "confirm_before_update_all": false,
+    "confirm_close_while_updating": true,
+    "warned_high_concurrency": false,
+    "sequential_updates": false,
+    "retry_other_scope": true,
+    "check_for_app_updates": true,
+    "minimize_to_tray": false,
+    "background_check_hours": 0,
+    "update_timeout_minutes": 30,
+    "ui_font_size": 10,
+    "high_contrast": false,
+    "ui_window_geometry": "",
+    "ui_splitter_state": "",
+    "last_tab": 0,
+    "app_history": {}
+}

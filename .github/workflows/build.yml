@@ -1,0 +1,150 @@
+name: Build
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: Standard
+            onefile: false
+          - variant: Standard
+            onefile: true
+          - variant: Bundled
+            onefile: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install pinned dependencies
+        run: python -m pip install -r requirements-build.txt
+      - name: Run tests
+        shell: pwsh
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -m pytest tests -q --cov=gui_functions --cov=updater --cov=config --cov=gui --cov=frameless_window --cov-fail-under=60
+      - name: Fetch bundled winget payload (Bundled variant only)
+        if: matrix.variant == 'Bundled'
+        shell: pwsh
+        run: .\scripts\fetch_bundled_winget.ps1
+      - name: Import signing certificate (if configured)
+        if: env.SU_SIGN_PFX_B64 != ''
+        shell: pwsh
+        env:
+          SU_SIGN_PFX_B64: ${{ secrets.SU_SIGN_PFX_B64 }}
+          SU_SIGN_PFX_PASSWORD: ${{ secrets.SU_SIGN_PFX_PASSWORD }}
+        run: |
+          $pfx = "$env:RUNNER_TEMP\sign.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:SU_SIGN_PFX_B64))
+          $pwd = ConvertTo-SecureString $env:SU_SIGN_PFX_PASSWORD -AsPlainText -Force
+          $cert = Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\CurrentUser\My -Password $pwd
+          "SU_SIGN_THUMBPRINT=$($cert.Thumbprint)" >> $env:GITHUB_ENV
+      - name: Build
+        shell: pwsh
+        env:
+          SU_SIGN_THUMBPRINT: ${{ env.SU_SIGN_THUMBPRINT }}
+        run: |
+          $args = @('-Variant', '${{ matrix.variant }}')
+          if ('${{ matrix.onefile }}' -eq 'true') { $args += '-OneFile' }
+          if ($env:SU_SIGN_THUMBPRINT) { $args += '-Sign' }
+          .\build.ps1 @args
+      # Optional Azure Trusted Signing (configure AZURE_* secrets + a
+      # Trusted Signing account/profile; skipped when unset).
+      - name: Sign with Azure Trusted Signing (if configured)
+        if: secrets.AZURE_CLIENT_ID != ''
+        uses: microsoft/trusted-signing-action@v1
+        with:
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          endpoint: ${{ secrets.AZURE_TRUSTED_SIGNING_ENDPOINT }}
+          certificate-profile-name: ${{ secrets.AZURE_CERT_PROFILE }}
+          files-folder: dist
+          files-folder-filter: exe
+          file-digest: SHA256
+          hash-algorithm: SHA256
+          timestamp-rfc3161-url: http://timestamp.acs.microsoft.com
+      - uses: actions/upload-artifact@v4
+        id: upload
+        with:
+          name: software-updater-${{ matrix.variant }}-${{ matrix.onefile == 'true' && 'onefile' || 'onedir' }}
+          path: dist/
+          if-no-files-found: error
+      # Optional free signing for open-source projects via SignPath
+      # Foundation (signpath.io). Configure SIGNPATH_* secrets; skipped
+      # when unset. The release job prefers these signed artifacts.
+      - name: Sign with SignPath (free, if configured)
+        if: secrets.SIGNPATH_API_TOKEN != ''
+        uses: signpath/github-action-submit-signing-request@v1.1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ secrets.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ secrets.SIGNPATH_POLICY_SLUG }}
+          github-artifact-id: ${{ steps.upload.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-name: software-updater-${{ matrix.variant }}-${{ matrix.onefile == 'true' && 'onefile' || 'onedir' }}-signed
+          message: "Software Updater ${{ github.ref_name }}"
+
+  # Windows 10 (2022 image = Win10 19044) test + Standard build, since
+  # Win10 is a supported target alongside Win11.
+  build-windows10:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install pinned dependencies
+        run: python -m pip install -r requirements-build.txt
+      - name: Run tests
+        shell: pwsh
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -m pytest tests -q
+      - name: Build (Standard, one-directory)
+        shell: pwsh
+        run: .\build.ps1 -Variant Standard
+      - uses: actions/upload-artifact@v4
+        with:
+          name: software-updater-Windows10-Standard-onedir
+          path: dist/
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build, build-windows10]
+    runs-on: windows-latest
+    steps:
+      - name: Download signed artifacts (SignPath)
+        if: secrets.SIGNPATH_API_TOKEN != ''
+        uses: actions/download-artifact@v4
+        with:
+          pattern: "*-signed"
+          path: artifacts
+          merge-multiple: true
+      - name: Download unsigned artifacts
+        if: secrets.SIGNPATH_API_TOKEN == ''
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Checksums
+        shell: pwsh
+        run: |
+          Get-ChildItem artifacts -Recurse -File |
+            Get-FileHash -Algorithm SHA256 |
+            ForEach-Object { "$($_.Hash.ToLower())  $($_.Path.Substring((Resolve-Path artifacts).Path.Length + 1))" } |
+            Set-Content artifacts\SHA256SUMS.txt -Encoding ascii
+      - uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          generate_release_notes: true
+          files: artifacts/**

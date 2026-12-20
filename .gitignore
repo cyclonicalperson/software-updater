@@ -1,5 +1,8 @@
 # Project specific
 TODO.txt
+bundled-winget/
+.idea/
+.pytest_cache/
 
 # Byte-compiled / optimized / DLL files
 __pycache__/
