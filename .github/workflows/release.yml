@@ -1,0 +1,110 @@
+name: Build + Release
+
+# Manual release: Actions -> Build + Release -> Run workflow, enter the
+# version tag (e.g. v2.1.0). This creates/pushes the tag, builds every
+# variant by reusing build.yml, then drafts (or publishes) the GitHub
+# Release. Prefer leaving "Publish immediately" unchecked for review.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to create, e.g. v2.1.0 (must match APP_VERSION in config.py)"
+        required: true
+        type: string
+      publish:
+        description: "Publish the release immediately (default: leave as draft)"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    uses: ./.github/workflows/build.yml
+
+  release:
+    needs: build
+    runs-on: windows-latest
+    env:
+      HAS_SIGNPATH: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: Validate tag and version sync
+        shell: pwsh
+        run: |
+          if ($env:TAG -notmatch '^v\d+\.\d+\.\d+$') { throw "Tag '$env:TAG' must look like v2.1.0" }
+          $existing = git ls-remote --tags origin "refs/tags/$env:TAG"
+          if ($existing) { throw "Tag $env:TAG already exists on origin." }
+          $appVersion = (python -c "from config import APP_VERSION; print(APP_VERSION)").Trim()
+          if ($env:TAG -ne "v$appVersion") {
+            throw "Tag $env:TAG does not match APP_VERSION $appVersion - bump config.py + software_updater.spec first."
+          }
+      - name: Create and push tag
+        shell: pwsh
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a $env:TAG -m "Software Updater $env:TAG"
+          git push origin $env:TAG
+      - name: Download signed artifacts (SignPath)
+        if: env.HAS_SIGNPATH == 'true'
+        uses: actions/download-artifact@v8
+        with:
+          pattern: "*-signed"
+          path: artifacts
+      - name: Download unsigned artifacts
+        if: env.HAS_SIGNPATH != 'true'
+        uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+      - name: Package release assets and checksums
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force release-assets | Out-Null
+          $ver = $env:TAG
+          Get-ChildItem artifacts -Directory | ForEach-Object {
+            if ($_.Name -like '*onefile*') {
+              $exe = Get-ChildItem $_.FullName -Recurse -File -Filter *.exe | Select-Object -First 1
+              Copy-Item $exe.FullName "release-assets\Software Updater-$ver.exe"
+            } elseif ($_.Name -like '*Bundled*') {
+              Compress-Archive -Path "$($_.FullName)\*" -DestinationPath "release-assets\Software-Updater-$ver-Bundled-winget-win64.zip"
+            } elseif ($_.Name -like '*Windows10*') {
+              Compress-Archive -Path "$($_.FullName)\*" -DestinationPath "release-assets\Software-Updater-$ver-Standard-Windows10-win64.zip"
+            } else {
+              Compress-Archive -Path "$($_.FullName)\*" -DestinationPath "release-assets\Software-Updater-$ver-Standard-win64.zip"
+            }
+          }
+          Get-ChildItem release-assets -File |
+            Get-FileHash -Algorithm SHA256 |
+            ForEach-Object { "$($_.Hash.ToLower())  $($_.Name)" } |
+            Set-Content release-assets\SHA256SUMS.txt -Encoding ascii
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag }}
+          name: ${{ inputs.tag }}
+          draft: ${{ !inputs.publish }}
+          generate_release_notes: true
+          body: |
+            ## Which download should I choose?
+
+            | File | For whom |
+            | --- | --- |
+            | `Software Updater-${{ inputs.tag }}.exe` | **Most people - start here.** Portable single-file app for Windows 10 (1809+) / 11 with winget preinstalled (all normal Windows 11 and most Windows 10). Nothing to unzip - just run it. |
+            | `Software-Updater-${{ inputs.tag }}-Standard-win64.zip` | Windows 10/11 with winget, as a folder install (or if you prefer keeping the app in its own folder). Unzip, then run `Software Updater\Software Updater.exe`. |
+            | `Software-Updater-${{ inputs.tag }}-Standard-Windows10-win64.zip` | Windows 10 specifically - same Standard folder build, compiled and tested on a Windows 10 runner. |
+            | `Software-Updater-${{ inputs.tag }}-Bundled-winget-win64.zip` | Systems **without** winget: Windows LTSC, Windows Server, or Store-less/debloated installs. Includes a winget payload - unzip the folder and run the exe inside. |
+            | `SHA256SUMS.txt` | SHA-256 checksums for verifying downloads. |
+
+            > Unsigned builds may trigger a Windows SmartScreen warning on first launch - choose "More info -> Run anyway".
+            >
+            > When publishing this draft, add the custom release message below this header (generated notes follow it automatically).
+          files: release-assets/**
