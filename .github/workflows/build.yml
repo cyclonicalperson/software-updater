@@ -120,22 +120,26 @@ jobs:
         with:
           pattern: "*-signed"
           path: artifacts
-          merge-multiple: true
       - name: Download unsigned artifacts
         if: env.HAS_SIGNPATH != 'true'
         uses: actions/download-artifact@v8
         with:
           path: artifacts
-          merge-multiple: true
-      - name: Checksums
+      # Zip each artifact separately (broad merge would collide the
+      # Win10/Win11 onedir folders and scatter _internal as loose assets).
+      - name: Package release zips and checksums
         shell: pwsh
         run: |
-          Get-ChildItem artifacts -Recurse -File |
+          New-Item -ItemType Directory -Force release-assets | Out-Null
+          Get-ChildItem artifacts -Directory | ForEach-Object {
+            Compress-Archive -Path "$($_.FullName)\*" -DestinationPath "release-assets\$($_.Name).zip"
+          }
+          Get-ChildItem release-assets -File |
             Get-FileHash -Algorithm SHA256 |
-            ForEach-Object { "$($_.Hash.ToLower())  $($_.Path.Substring((Resolve-Path artifacts).Path.Length + 1))" } |
-            Set-Content artifacts\SHA256SUMS.txt -Encoding ascii
+            ForEach-Object { "$($_.Hash.ToLower())  $($_.Name)" } |
+            Set-Content release-assets\SHA256SUMS.txt -Encoding ascii
       - uses: softprops/action-gh-release@v2
         with:
           draft: true
           generate_release_notes: true
-          files: artifacts/**
+          files: release-assets/**
