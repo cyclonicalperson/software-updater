@@ -2,15 +2,15 @@
 
 A GUI-based software updater for Windows 10/11, built with Python and PyQt6.<br>
 Designed to streamline the process of checking for, downloading, and installing updates for various applications.<br>
-See [Privacy Policy](PRIVACY.md) — no telemetry or accounts; data stays on your PC.<br>
+See [Privacy Policy](PRIVACY.md) - no telemetry or accounts; data stays on your PC.<br>
 <p align="center">
-  <img src="https://github.com/user-attachments/assets/829a1fed-0485-42a6-bda7-fb5369166768">
+  <img src="https://github.com/user-attachments/assets/d2eafbc5-2038-4e26-97be-39d11a0c57bd">
 </p>
 
 ## Requirements
 
 - **Windows 10 (1809+) / 11** (Older versions not supported)
-- **winget** (Windows Package Manager): ships normally with Windows via *App Installer* and is used in place — the app no longer downloads winget or a PowerShell module at first start. If winget is missing, the app says so and links to https://aka.ms/getwinget instead of installing anything. A build may optionally bundle a winget copy: run `scripts\fetch_bundled_winget.ps1` before `pyinstaller software_updater.spec` (system winget is still preferred when healthy).
+- **winget** (Windows Package Manager): ships normally with Windows via *App Installer* and is used in place - the app no longer downloads winget or a PowerShell module at first start. If winget is missing, the app says so and links to https://aka.ms/getwinget. A build may optionally bundle a winget copy: run `scripts\fetch_bundled_winget.ps1` before `pyinstaller software_updater.spec` (system winget is still preferred when healthy).
 
 ## Features
 
@@ -80,7 +80,7 @@ Run the application using:
 
 Settings (concurrency, silent install, verification, ...) are saved permanently to
 `%LOCALAPPDATA%\Software Updater\config.json`. Exclusions are centralized in the
-**same folder** (`exclusions.json`, resolved through the same `config_dir()` — including
+**same folder** (`exclusions.json`, resolved through the same `config_dir()` - including
 portable mode, where a writable `config.json` next to the .exe moves both files there).
 Window size / splitter position are remembered between runs.
 
@@ -95,8 +95,7 @@ Window size / splitter position are remembered between runs.
 - **Standard** — for normal Windows 10 (1809+) / 11 installs, which ship winget via the
   inbox App Installer.
 - **Bundled Winget** — additionally packages `bundled-winget\winget.exe` (fetched by
-  `scripts\fetch_bundled_winget.ps1`, pinned + SHA-256-verified, ~219 MB source bundle —
-  never commit it) for LTSC / Server / Store-less systems that have no winget.
+  `scripts\fetch_bundled_winget.ps1`, pinned + SHA-256-verified, ~219 MB source bundle) for LTSC / Server / Store-less systems that have no winget.
   The app always prefers a *working* system winget and falls back to the bundled copy.
 - Default layout is **one-directory** (faster start, fewer SmartScreen/AV heuristics than
   a self-extracting one-file exe); `-OneFile` produces a single portable `.exe`.
@@ -136,14 +135,11 @@ Measured for the Standard variant, and in general:
 | Updating/replacing | Replace one file | Replace the folder |
 | Multiple instances | Temp-extraction locking can annoy | No extraction, no locks |
 
-Recommendation: **Standard → one-file** as the primary portable download (the original
-intent), plus one-directory for managed installs; **Bundled → one-directory (zipped)** only.
-
 ## Diagnostics, details & data
 
 - **Diagnostics** button copies versions/elevation/pins and the `app.log` tail to the clipboard.
 - **Double-click** any app for `winget show` details plus shortcuts to the winget/app logs.
-- **Ctrl+F** filters all lists; **F5** refreshes in the background (window no longer blocks on startup).
+- **Ctrl+F** filters all lists; **F5** refreshes in the background.
 - Settings can **export/import a config bundle** (config + exclusions) as a zip.
 - Optional **elevated helper**: run `scripts\register_elevated_helper.ps1 -ExePath <exe>`
   once in an admin PowerShell; afterwards privileged updates queue silently via the
@@ -155,7 +151,7 @@ intent), plus one-directory for managed installs; **Bundled → one-directory (z
 ## Elevation
 
 You do **not** need to run the app as administrator normally. A few packages require it
-(e.g. ChatGPT's packaged-service registration, `0x80073d28`). The log explains this when
+(e.g. ChatGPT's packaged-service registration). The log explains this when
 it happens and offers to relaunch elevated; the status line at startup also notes when
 you are not elevated.
 
@@ -163,28 +159,28 @@ you are not elevated.
 
 ```
 software-updater/
-├── gui.py                    # Main GUI application
-├── frameless_window.py       # GUI component for replacing the default Windows window
-├── gui_functions.py          # Logic for the GUI
-├── gui_styles.qss            # CSS for the GUI
-├── updater.py                # Logic for automatically updating applications
-├── icon.ico                  # App icon (teal-outlined gear for dark taskbars)
-├── settings.ico              # Settings button icon
-├── config.py                 # Persistent config in %LOCALAPPDATA% (portable-aware)
-├── config.default.json       # Packaged default config, copied on first run
-├── build.ps1                 # Standard/Bundled, one-dir/one-file, optional signing
+├── gui.py                            # Main GUI application
+├── frameless_window.py               # GUI component for replacing the default Windows window
+├── gui_functions.py                  # Logic for the GUI
+├── gui_styles.qss                    # CSS for the GUI
+├── updater.py                        # Logic for automatically updating applications
+├── icon.ico                          # App icon (teal-outlined gear for dark taskbars)
+├── settings.ico                      # Settings button icon
+├── config.py                         # Persistent config in %LOCALAPPDATA% (portable-aware)
+├── config.default.json               # Packaged default config, copied on first run
+├── build.ps1                         # Standard/Bundled, one-dir/one-file, optional signing
 ├── scripts/
-│   ├── fetch_bundled_winget.ps1  # Build-time only: extracts official winget payload
+│   ├── fetch_bundled_winget.ps1      # Build-time only: extracts official winget payload
 │   ├── register_elevated_helper.ps1  # Optional: silent-elevation scheduled task
-│   └── build-msix.ps1            # Package a one-dir build as MSIX
+│   └── build-msix.ps1                # Package a one-dir build as MSIX
 ├── packaging/
-│   └── AppxManifest.xml          # MSIX manifest template
-├── tests/                    # pytest suite (parser, updater classifier, config)
-├── .github/workflows/build.yml   # CI build + tests + optional signing/release
+│   └── AppxManifest.xml              # MSIX manifest template
+├── tests/                            # pytest suite (parser, updater classifier, config)
+├── .github/workflows/build.yml       # CI build + tests + optional signing/release
 ├── CHANGELOG.md
 ├── THIRD_PARTY_NOTICES.md
-├── requirements.txt          # Runtime deps (pinned)
-└── requirements-build.txt    # Build deps (pinned PyInstaller)
+├── requirements.txt                  # Runtime deps (pinned)
+└── requirements-build.txt            # Build deps (pinned PyInstaller)
 ```
 
 ## Contributing
