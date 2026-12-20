@@ -18,14 +18,14 @@ jobs:
       matrix:
         include:
           - variant: Standard
-            onefile: false
+            onefile: "false"
           - variant: Standard
-            onefile: true
+            onefile: "true"
           - variant: Bundled
-            onefile: false
+            onefile: "false"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
       - name: Install pinned dependencies
@@ -60,7 +60,7 @@ jobs:
           if ('${{ matrix.onefile }}' -eq 'true') { $buildArgs.OneFile = $true }
           if ($env:SU_SIGN_THUMBPRINT) { $buildArgs.Sign = $true }
           .\build.ps1 @buildArgs
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         id: upload
         with:
           name: software-updater-${{ matrix.variant }}-${{ matrix.onefile == 'true' && 'onefile' || 'onedir' }}
@@ -87,8 +87,8 @@ jobs:
   build-windows10:
     runs-on: windows-2022
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
       - name: Install pinned dependencies
@@ -101,7 +101,7 @@ jobs:
       - name: Build (Standard, one-directory)
         shell: pwsh
         run: .\build.ps1 -Variant Standard
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: software-updater-Windows10-Standard-onedir
           path: dist/
@@ -116,14 +116,14 @@ jobs:
     steps:
       - name: Download signed artifacts (SignPath)
         if: env.HAS_SIGNPATH == 'true'
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: "*-signed"
           path: artifacts
           merge-multiple: true
       - name: Download unsigned artifacts
         if: env.HAS_SIGNPATH != 'true'
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: artifacts
           merge-multiple: true
