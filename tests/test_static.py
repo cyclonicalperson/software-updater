@@ -1,5 +1,5 @@
 import os
-import re
+import tomllib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -11,11 +11,17 @@ def test_spec_version_matches_app_version():
     assert f"ProductVersion', '{APP_VERSION}'" in spec
 
 
-def test_requirements_pinned():
-    txt = open(os.path.join(ROOT, "requirements.txt"), encoding="utf-8").read()
-    assert re.search(r"PyQt6==\d+\.\d+\.\d+", txt)
-    btxt = open(os.path.join(ROOT, "requirements-build.txt"), encoding="utf-8").read()
-    assert re.search(r"PyInstaller==\d+\.\d+\.\d+", btxt)
+def test_pyproject_version_matches_app_version():
+    from config import APP_VERSION
+    with open(os.path.join(ROOT, "pyproject.toml"), "rb") as f:
+        assert tomllib.load(f)["project"]["version"] == APP_VERSION
+
+
+def test_dependencies_locked():
+    with open(os.path.join(ROOT, "uv.lock"), "rb") as f:
+        packages = {p["name"]: p for p in tomllib.load(f)["package"]}
+    for name in ("pyqt6", "pyqt6-qt6", "pyqt6-sip", "pyinstaller"):
+        assert all(w["hash"].startswith("sha256:") for w in packages[name]["wheels"]), name
 
 
 def test_no_autoinstall_left():

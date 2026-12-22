@@ -18,7 +18,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 if (-not $Version) {
-    $current = (python -c "from config import APP_VERSION; print(APP_VERSION)").Trim()
+    $current = (uv run --locked python -c "from config import APP_VERSION; print(APP_VERSION)").Trim()
     $Version = Read-Host "Version to release (current APP_VERSION=$current)"
 }
 $Version = $Version.Trim().TrimStart('v')
@@ -66,7 +66,7 @@ if ($runTests -notmatch '^[nN]') {
     Write-Host "Running tests..."
     $env:QT_QPA_PLATFORM = 'offscreen'
     $ErrorActionPreference = 'Continue'
-    python -m pytest tests -q
+    uv run --locked pytest -q
     $rc = $LASTEXITCODE
     $ErrorActionPreference = 'Stop'
     if ($rc -ne 0) { throw "Tests failed - not tagging." }

@@ -32,12 +32,6 @@ $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 Set-Location $root
 
-Write-Host "== Installing pinned build dependencies =="
-$ErrorActionPreference = 'Continue'  # pip/PyInstaller write progress to stderr
-python -m pip install -r requirements.txt -r requirements-build.txt
-if ($LASTEXITCODE -ne 0) { throw "pip install failed ($LASTEXITCODE)" }
-$ErrorActionPreference = 'Stop'
-
 if ($Variant -eq 'Bundled') {
     $env:SOFTWARE_UPDATER_BUNDLED_WINGET = '1'
     if (-not (Test-Path 'bundled-winget\winget.exe')) {
@@ -50,8 +44,8 @@ if ($Variant -eq 'Bundled') {
 $env:SOFTWARE_UPDATER_ONEFILE = if ($OneFile) { '1' } else { '0' }
 
 Write-Host "== Building $Variant variant (onefile=$OneFile) =="
-$ErrorActionPreference = 'Continue'
-python -m PyInstaller --noconfirm --clean software_updater.spec
+$ErrorActionPreference = 'Continue'  # uv/PyInstaller write progress to stderr
+uv run --locked --group build pyinstaller --noconfirm --clean software_updater.spec
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed with exit code $LASTEXITCODE" }
 $ErrorActionPreference = 'Stop'
 

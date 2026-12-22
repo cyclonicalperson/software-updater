@@ -26,7 +26,7 @@ $makeappx = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\ma
     Sort-Object FullName -Descending | Select-Object -First 1
 if (-not $makeappx) { throw "makeappx.exe not found - install the Windows SDK" }
 
-$ver = (python -c "from config import APP_VERSION; print(APP_VERSION)").Trim()
+$ver = (uv run --locked python -c "from config import APP_VERSION; print(APP_VERSION)").Trim()
 $parts = $ver.Split('.') + @('0','0','0')
 $quad = ($parts[0..3] -join '.')
 
@@ -34,7 +34,7 @@ $stage = Join-Path $env:TEMP "su-msix-stage"
 Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force "$stage\Assets" | Out-Null
 Copy-Item "$LayoutDir\*" $stage -Recurse -Force
-python -c "from PIL import Image; im=Image.open('icon.ico'); [im.resize((s,s), Image.LANCZOS).save(r'$stage\Assets\'+n) for s,n in [(50,'StoreLogo.png'),(150,'Square150x150Logo.png'),(44,'Square44x44Logo.png')]]"
+uv run --locked --group msix python -c "from PIL import Image; im=Image.open('icon.ico'); [im.resize((s,s), Image.LANCZOS).save(r'$stage\Assets\'+n) for s,n in [(50,'StoreLogo.png'),(150,'Square150x150Logo.png'),(44,'Square44x44Logo.png')]]"
 
 $manifest = Get-Content packaging\AppxManifest.xml -Raw
 $manifest = $manifest.Replace('__IDENTITY_NAME__', 'ArsenijevicDev.SoftwareUpdater').Replace('__PUBLISHER__', $Publisher).Replace('__VERSION__', $quad).Replace('__EXE_NAME__', $ExeName)

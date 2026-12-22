@@ -1,0 +1,33 @@
+[project]
+name = "software-updater"
+version = "2.1.0"
+description = "GUI software updater for Windows, built on winget"
+readme = "README.md"
+requires-python = "==3.13.*"
+classifiers = [
+  "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.13",
+]
+dependencies = [ "pyqt6>=6.12.1" ]
+
+[dependency-groups]
+build = [ "pyinstaller>=6.22.3" ]
+dev = [ "pytest>=9.2", "pytest-cov>=7.1" ]
+msix = [ "pillow>=13" ]
+
+[tool.uv]
+# an app, not a library
+# only the dependencies get installed
+package = false
+# ignore releases younger than a week
+exclude-newer = "7 days"
+
+[tool.pytest]
+ini_options.testpaths = [ "tests" ]
+
+[tool.coverage]
+run.source = [ "." ]
+run.omit = [ "tests/*" ]
+report.fail_under = 60
+report.show_missing = true
+report.skip_empty = true

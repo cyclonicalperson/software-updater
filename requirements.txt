@@ -1,5 +1,0 @@
-PyQt6==6.12.1
-
-# winget (Windows Package Manager) is NOT a Python dependency and is
-# never downloaded/installed by the app. It ships with Windows 10
-# (1809+) / 11 via App Installer; see README "Requirements".

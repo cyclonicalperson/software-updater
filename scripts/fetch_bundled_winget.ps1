@@ -5,7 +5,7 @@
   PyInstaller spec then packages next to the app.
 
 .NOTES
-  * Run BEFORE `pyinstaller software_updater.spec`. bundled-winget\ is
+  * Run BEFORE `.\build.ps1 -Variant Bundled`. bundled-winget\ is
     gitignored - never commit the binaries (the bundle is ~219 MB).
   * winget is normally part of Windows (App Installer); the app uses
     the system winget first-class and only falls back to the bundled
@@ -45,4 +45,4 @@ if (-not (Test-Path (Join-Path $dest 'winget.exe'))) { throw "winget.exe missing
 
 Write-Host "Bundled winget extracted to $dest"
 & (Join-Path $dest 'winget.exe') --version
-Write-Host "Now build with: pyinstaller software_updater.spec"
+Write-Host "Now build with: .\build.ps1 -Variant Bundled"
