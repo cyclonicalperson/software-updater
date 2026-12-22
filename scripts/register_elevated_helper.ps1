@@ -7,7 +7,7 @@
   Remove with: Unregister-ScheduledTask -TaskName 'Software Updater Elevated Helper'
 .EXAMPLE
   .\scripts\register_elevated_helper.ps1 -ExePath "C:\Apps\Software Updater\Software Updater.exe"
-  .\scripts\register_elevated_helper.ps1 -ExePath (Resolve-Path .\gui.py) -PythonPath pythonw.exe
+  .\scripts\register_elevated_helper.ps1 -ExePath (Resolve-Path .\src\gui.py) -PythonPath (Resolve-Path .\.venv\Scripts\pythonw.exe)
 #>
 param(
     [Parameter(Mandatory=$true)][string]$ExePath,

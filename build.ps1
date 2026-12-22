@@ -12,7 +12,7 @@
   Variants:
     Standard  No bundled winget. For normal Windows 10 (1809+) / 11,
               which ship winget via inbox App Installer.
-    Bundled   Includes bundled-winget\winget.exe (run
+    Bundled   Includes src\bundled-winget\winget.exe (run
               scripts\fetch_bundled_winget.ps1 first if missing) for
               LTSC / Server / Store-less systems without winget.
 
@@ -34,7 +34,7 @@ Set-Location $root
 
 if ($Variant -eq 'Bundled') {
     $env:SOFTWARE_UPDATER_BUNDLED_WINGET = '1'
-    if (-not (Test-Path 'bundled-winget\winget.exe')) {
+    if (-not (Test-Path 'src\bundled-winget\winget.exe')) {
         Write-Host "== Fetching bundled winget payload =="
         & .\scripts\fetch_bundled_winget.ps1
     }

@@ -25,7 +25,7 @@ def test_dependencies_locked():
 
 
 def test_no_autoinstall_left():
-    src = open(os.path.join(ROOT, "gui_functions.py"), encoding="utf-8").read()
+    src = open(os.path.join(ROOT, "src", "gui_functions.py"), encoding="utf-8").read()
     for bad in ("Install-Module", "Add-AppxPackage", "Get-WinGetPackage", "install_winget_cli"):
         assert bad not in src, bad
 
@@ -34,5 +34,5 @@ def test_build_assets_exist():
     for rel in ("build.ps1", "scripts/fetch_bundled_winget.ps1",
                 "scripts/build-msix.ps1", "scripts/register_elevated_helper.ps1",
                 "packaging/AppxManifest.xml", ".github/workflows/build.yml",
-                "config.default.json"):
+                "src/config.default.json"):
         assert os.path.isfile(os.path.join(ROOT, rel)), rel

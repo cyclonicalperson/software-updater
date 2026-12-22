@@ -2,7 +2,7 @@
 .SYNOPSIS
   Interactive release helper: prompts for version + tag message,
   verifies a clean `main`, optionally runs tests, then creates and
-  pushes an annotated `vX.Y.Z` tag — which triggers the Build
+  pushes an annotated `vX.Y.Z` tag — which triggers the Release
   workflow and its draft GitHub Release.
 
 .EXAMPLE
@@ -16,9 +16,10 @@ param(
     [switch]$DryRun
 )
 $ErrorActionPreference = 'Stop'
+Set-Location (Split-Path -Parent $PSScriptRoot)
 
 if (-not $Version) {
-    $current = (uv run --locked python -c "from config import APP_VERSION; print(APP_VERSION)").Trim()
+    $current = (uv run --locked --directory src python -c "from config import APP_VERSION; print(APP_VERSION)").Trim()
     $Version = Read-Host "Version to release (current APP_VERSION=$current)"
 }
 $Version = $Version.Trim().TrimStart('v')
@@ -80,7 +81,7 @@ $remote = (& git remote get-url origin).Trim()
 if ($remote -match 'github\.com[:/](.+?)(\.git)?$') {
     $slug = $Matches[1]
     Write-Host ""
-    Write-Host "Tag pushed. Watch the Build workflow, then review and publish the draft release:"
+    Write-Host "Tag pushed. Watch the Release workflow, then review and publish the draft release:"
     Write-Host "  https://github.com/$slug/actions"
     Write-Host "  https://github.com/$slug/releases"
 }

@@ -6,25 +6,25 @@ from PyInstaller.utils.win32.versioninfo import (
     StringStruct, VarFileInfo, VarStruct
 )
 
-_datas = [('icon.ico', '.'), ('gui_styles.qss', '.'), ('settings.ico', '.'),
-          ('config.default.json', '.')]
+_datas = [('src/icon.ico', '.'), ('src/gui_styles.qss', '.'), ('src/settings.ico', '.'),
+          ('src/config.default.json', '.')]
 # Two variants (see build.ps1): Standard (no bundled winget, for the
 # normal Windows 10 1809+/11 installs that ship it via App Installer)
-# and Bundled (includes bundled-winget/, for LTSC/Server/Store-less
+# and Bundled (includes src/bundled-winget/, for LTSC/Server/Store-less
 # systems). Selected by env so a stray bundled-winget\ folder can
 # never leak into a Standard build.
 _BUNDLED = os.environ.get('SOFTWARE_UPDATER_BUNDLED_WINGET') == '1'
 _NAME = ('Software Updater (Bundled Winget)' if _BUNDLED
          else 'Software Updater')
 if _BUNDLED:
-    if not os.path.isfile(os.path.join('bundled-winget', 'winget.exe')):
-        raise SystemExit('Bundled variant requested but bundled-winget\\winget.exe '
+    if not os.path.isfile(os.path.join('src', 'bundled-winget', 'winget.exe')):
+        raise SystemExit('Bundled variant requested but src\\bundled-winget\\winget.exe '
                          'is missing — run scripts\\fetch_bundled_winget.ps1 first.')
-    _datas.append(('bundled-winget', 'bundled-winget'))
+    _datas.append(('src/bundled-winget', 'bundled-winget'))
 _ONEFILE = os.environ.get('SOFTWARE_UPDATER_ONEFILE') == '1'
 
 a = Analysis(
-    ['gui.py'],
+    ['src/gui.py'],
     pathex=[],
     binaries=[],
     datas=_datas,
@@ -52,7 +52,7 @@ _exe_kwargs = dict(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    icon=['icon.ico'],
+    icon=['src/icon.ico'],
     version=VSVersionInfo(
         ffi=FixedFileInfo(
             filevers=(1, 0, 0, 0),
