@@ -2,7 +2,7 @@
 .SYNOPSIS
   Interactive release helper: prompts for version + tag message,
   verifies a clean `main`, optionally runs tests, then creates and
-  pushes an annotated `vX.Y.Z` tag — which triggers the Release
+  pushes an annotated `vX.Y.Z` tag -- which triggers the Release
   workflow and its draft GitHub Release.
 
 .EXAMPLE

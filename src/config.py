@@ -5,12 +5,13 @@ survives restarts and PyInstaller rebuilds. A writable config.json
 shipped next to the .exe selects portable mode (that folder is used
 instead); $SOFTWARE_UPDATER_CONFIG_DIR overrides both. A bundled
 config.default.json is copied to the target on first run. A config
-*inside* the one-file .exe itself is not possible — PyInstaller
-extracts it to a temp folder wiped on exit — hence the copy-out.
+*inside* the one-file .exe itself is not possible -- PyInstaller
+extracts it to a temp folder wiped on exit -- hence the copy-out.
 Window geometry / splitter / last-tab UI state also live here
 (base64-encoded Qt state in ui_* fields) so everything user-related
 is centralized in this one file next to exclusions.json.
 """
+
 APP_VERSION = "2.1.0"  # keep in sync with software_updater.spec
 import json
 import os
@@ -63,7 +64,7 @@ class AppConfig:
     high_contrast: bool = False
     # UI state formerly in QSettings/registry, centralized here.
     ui_window_geometry: str = ""  # base64 Qt saveGeometry()
-    ui_splitter_state: str = ""   # base64 QSplitter.saveState()
+    ui_splitter_state: str = ""  # base64 QSplitter.saveState()
     last_tab: int = 0
     # Per-app last outcome history (id -> {outcome, ts}); drives the
     # pre-flight elevation warning for apps that needed admin before.

@@ -7,8 +7,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 def test_spec_version_matches_app_version():
     from config import APP_VERSION
     spec = open(os.path.join(ROOT, "software_updater.spec"), encoding="utf-8").read()
-    assert f"FileVersion', '{APP_VERSION}'" in spec
-    assert f"ProductVersion', '{APP_VERSION}'" in spec
+    assert f'"FileVersion", "{APP_VERSION}"' in spec
+    assert f'"ProductVersion", "{APP_VERSION}"' in spec
 
 
 def test_pyproject_version_matches_app_version():
