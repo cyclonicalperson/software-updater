@@ -6,7 +6,6 @@ from PyQt6.QtCore import Qt, QPoint, QPointF
 from PyQt6.QtGui import QMouseEvent, QGuiApplication
 from PyQt6.QtWidgets import QApplication, QListWidget, QMessageBox, QSpinBox, QDialog
 
-import gui as gui_mod
 import gui_functions as gf
 from gui import MainWindow, ToggleDeselectListWidget
 from frameless_window import FramelessWindow

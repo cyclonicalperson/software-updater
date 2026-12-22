@@ -94,4 +94,3 @@ else:
     exe = EXE(pyz, a.scripts, name=_NAME, exclude_binaries=True, **_exe_kwargs)
     coll = COLLECT(exe, a.binaries, a.zipfiles, a.datas,
                    strip=False, upx=False, name=_NAME)
-

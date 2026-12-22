@@ -11,16 +11,29 @@ classifiers = [
 dependencies = [ "pyqt6>=6.12.1" ]
 
 [dependency-groups]
+dev = [ "prek>=0.6.1", "pytest>=9.2", "pytest-cov>=7.1" ]
 build = [ "pyinstaller>=6.22.3" ]
-dev = [ "pytest>=9.2", "pytest-cov>=7.1" ]
 msix = [ "pillow>=13" ]
 
 [tool.uv]
+# ignore releases younger than a week
+exclude-newer = "7 days"
 # an app, not a library
 # only the dependencies get installed
 package = false
-# ignore releases younger than a week
-exclude-newer = "7 days"
+
+[tool.ruff]
+target-version = "py313"
+line-length = 120
+src = [ "src", "tests" ]
+# only rules the code already passes, add more as it gets cleaned up
+lint.select = [ "C4", "E9", "F", "PLE", "W" ]
+
+[tool.pyproject-fmt]
+column_width = 120
+indent = 2
+keep_full_version = true
+generate_python_version_classifiers = true
 
 [tool.pytest]
 ini_options.testpaths = [ "tests" ]
@@ -29,5 +42,5 @@ ini_options.pythonpath = [ "src" ]
 [tool.coverage]
 run.source = [ "src" ]
 report.fail_under = 60
-report.show_missing = true
 report.skip_empty = true
+report.show_missing = true
