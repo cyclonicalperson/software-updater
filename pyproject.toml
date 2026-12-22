@@ -13,7 +13,6 @@ dependencies = [ "pyqt6>=6.12.1" ]
 [dependency-groups]
 dev = [ "prek>=0.6.1", "pytest>=9.2", "pytest-cov>=7.1" ]
 build = [ "pyinstaller>=6.22.3" ]
-msix = [ "pillow>=13" ]
 
 [tool.uv]
 # ignore releases younger than a week

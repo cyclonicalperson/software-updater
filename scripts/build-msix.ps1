@@ -34,7 +34,8 @@ $stage = Join-Path $env:TEMP "su-msix-stage"
 Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force "$stage\Assets" | Out-Null
 Copy-Item "$LayoutDir\*" $stage -Recurse -Force
-uv run --locked --group msix python -c "from PIL import Image; im=Image.open('src/icon.ico'); [im.resize((s,s), Image.LANCZOS).save(r'$stage/Assets/'+n) for s,n in [(50,'StoreLogo.png'),(150,'Square150x150Logo.png'),(44,'Square44x44Logo.png')]]"
+# the last frame in icon.ico is the 256px one
+uv run --locked python -c "from PyQt6.QtCore import Qt; from PyQt6.QtGui import QImageReader; r=QImageReader('src/icon.ico'); r.jumpToImage(r.imageCount()-1); im=r.read(); assert all([im.scaled(s,s,transformMode=Qt.TransformationMode.SmoothTransformation).save(r'$stage/Assets/'+n) for s,n in [(50,'StoreLogo.png'),(150,'Square150x150Logo.png'),(44,'Square44x44Logo.png')]])"
 if ($LASTEXITCODE -ne 0) { throw "creating the MSIX icons failed ($LASTEXITCODE)" }
 
 $manifest = Get-Content packaging\AppxManifest.xml -Raw
