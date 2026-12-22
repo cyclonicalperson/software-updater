@@ -34,7 +34,8 @@ $stage = Join-Path $env:TEMP "su-msix-stage"
 Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force "$stage\Assets" | Out-Null
 Copy-Item "$LayoutDir\*" $stage -Recurse -Force
-uv run --locked --group msix python -c "from PIL import Image; im=Image.open('src/icon.ico'); [im.resize((s,s), Image.LANCZOS).save(r'$stage\Assets\'+n) for s,n in [(50,'StoreLogo.png'),(150,'Square150x150Logo.png'),(44,'Square44x44Logo.png')]]"
+uv run --locked --group msix python -c "from PIL import Image; im=Image.open('src/icon.ico'); [im.resize((s,s), Image.LANCZOS).save(r'$stage/Assets/'+n) for s,n in [(50,'StoreLogo.png'),(150,'Square150x150Logo.png'),(44,'Square44x44Logo.png')]]"
+if ($LASTEXITCODE -ne 0) { throw "creating the MSIX icons failed ($LASTEXITCODE)" }
 
 $manifest = Get-Content packaging\AppxManifest.xml -Raw
 $manifest = $manifest.Replace('__IDENTITY_NAME__', 'ArsenijevicDev.SoftwareUpdater').Replace('__PUBLISHER__', $Publisher).Replace('__VERSION__', $quad).Replace('__EXE_NAME__', $ExeName)
