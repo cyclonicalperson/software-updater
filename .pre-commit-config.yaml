@@ -1,0 +1,61 @@
+fail_fast: true
+
+repos:
+  - repo: builtin
+    hooks:
+      - id: trailing-whitespace
+        priority: 0
+      - id: end-of-file-fixer
+        priority: 0
+      - id: mixed-line-ending
+        args: [--fix=lf]
+        exclude: \.(ps1|bat)$ # .gitattributes keeps these crlf
+        priority: 0
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: 38633d9dcfcefeec97cfd6ca7d3466f08dd696d4  # frozen: v0.17.7
+    hooks:
+      - id: ruff-check
+        priority: 1
+
+  - repo: https://github.com/tox-dev/pyproject-fmt
+    rev: 33b740b07329c1bfffaa2831e225b894eb61dccd  # frozen: v2.31.6
+    hooks:
+      - id: pyproject-fmt
+        priority: 1
+
+  - repo: https://github.com/abravalheri/validate-pyproject
+    rev: 82d21874c3242e4dc27bb47641c996902ef64eef  # frozen: v0.27
+    hooks:
+      - id: validate-pyproject
+        priority: 2
+
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c  # frozen: v6.0.0
+    hooks:
+      - id: check-added-large-files
+        priority: 1
+
+  - repo: https://github.com/zizmorcore/zizmor-pre-commit
+    rev: c7d31dc612dffdd4d3b2f2b88b9660d3ab057ee8  # frozen: v1.33.1
+    hooks:
+      - id: zizmor
+        priority: 1
+
+  - repo: local
+    hooks:
+      - id: uv-lock
+        name: uv lock
+        entry: uv lock --check
+        language: system
+        files: ^(pyproject\.toml|uv\.lock)$
+        pass_filenames: false
+        priority: 2
+
+      - id: tests
+        name: pytest
+        entry: uv run --locked pytest -q
+        language: system
+        files: ^(src|tests)/|^(pyproject\.toml|uv\.lock|software_updater\.spec)$
+        pass_filenames: false
+        priority: 3

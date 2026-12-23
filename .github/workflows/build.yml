@@ -1,79 +1,129 @@
 name: Build
 
+# Tests, then builds every variant. Called by ci.yml (without secrets) and
+# release.yml (with the signing secrets), or started by hand.
+
 on:
-  push:
-    tags: ["v*"]
-  pull_request:
   workflow_dispatch:
   workflow_call:
+    secrets:
+      SU_SIGN_PFX_B64:
+        required: false
+      SU_SIGN_PFX_PASSWORD:
+        required: false
+      SIGNPATH_API_TOKEN:
+        required: false
+      SIGNPATH_ORGANIZATION_ID:
+        required: false
+      SIGNPATH_PROJECT_SLUG:
+        required: false
+      SIGNPATH_POLICY_SLUG:
+        required: false
+
+permissions: {}
+
+env:
+  UV_VERSION: "0.13.15"
 
 jobs:
-  build:
-    runs-on: windows-latest
-    # NOTE: the `secrets` context cannot be used directly in step `if:`
-    # conditions, so presence flags are mapped into env first.
-    env:
-      HAS_SIGNPATH: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
-      HAS_PFX: ${{ secrets.SU_SIGN_PFX_B64 != '' }}
+  test:
+    name: Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - variant: Standard
-            onefile: "false"
-          - variant: Standard
-            onefile: "true"
-          - variant: Bundled
-            onefile: "false"
+        # windows-2022 is the closest runner to Windows 10
+        os: [windows-latest, windows-2022]
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          python-version: "3.13"
-      - name: Install pinned dependencies
-        run: python -m pip install -r requirements-build.txt
-      - name: Run tests
-        shell: pwsh
-        env:
-          QT_QPA_PLATFORM: offscreen
-        run: python -m pytest tests -q --cov=gui_functions --cov=updater --cov=config --cov=gui --cov=frameless_window --cov-fail-under=60
-      - name: Fetch bundled winget payload (Bundled variant only)
-        if: matrix.variant == 'Bundled'
-        shell: pwsh
-        run: .\scripts\fetch_bundled_winget.ps1
-      - name: Import signing certificate (if configured)
+          persist-credentials: false
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+
+      - name: Test
+        run: uv run --locked pytest -q --cov
+
+  build:
+    name: Build (${{ matrix.artifact }})
+    needs: test
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      actions: read # SignPath reads the job and its artifact
+    strategy:
+      fail-fast: false
+      matrix:
+        # package-release.ps1 picks the download names from the artifact names
+        include:
+          - artifact: software-updater-Standard-onedir
+            os: windows-latest
+            variant: Standard
+            onefile: "false"
+          - artifact: software-updater-Standard-onefile
+            os: windows-latest
+            variant: Standard
+            onefile: "true"
+          - artifact: software-updater-Bundled-onedir
+            os: windows-latest
+            variant: Bundled
+            onefile: "false"
+          - artifact: software-updater-Windows10-Standard-onedir
+            os: windows-2022
+            variant: Standard
+            onefile: "false"
+    env:
+      # `secrets` can't be used in a step `if:`, so map presence to env
+      HAS_PFX: ${{ secrets.SU_SIGN_PFX_B64 != '' }}
+      HAS_SIGNPATH: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # these files get released, so never build them from a shared cache
+      - name: Setup uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: false
+
+      - name: Import signing certificate
+        id: certificate
         if: env.HAS_PFX == 'true'
         shell: pwsh
         env:
           SU_SIGN_PFX_B64: ${{ secrets.SU_SIGN_PFX_B64 }}
           SU_SIGN_PFX_PASSWORD: ${{ secrets.SU_SIGN_PFX_PASSWORD }}
-        run: |
-          $pfx = "$env:RUNNER_TEMP\sign.pfx"
-          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:SU_SIGN_PFX_B64))
-          $pwd = ConvertTo-SecureString $env:SU_SIGN_PFX_PASSWORD -AsPlainText -Force
-          $cert = Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\CurrentUser\My -Password $pwd
-          "SU_SIGN_THUMBPRINT=$($cert.Thumbprint)" >> $env:GITHUB_ENV
+        run: ./.github/workflows/scripts/import-certificate.ps1
+
       - name: Build
         shell: pwsh
         env:
-          SU_SIGN_THUMBPRINT: ${{ env.SU_SIGN_THUMBPRINT }}
-        run: |
-          $buildArgs = @{ Variant = '${{ matrix.variant }}' }
-          if ('${{ matrix.onefile }}' -eq 'true') { $buildArgs.OneFile = $true }
-          if ($env:SU_SIGN_THUMBPRINT) { $buildArgs.Sign = $true }
-          .\build.ps1 @buildArgs
-      - uses: actions/upload-artifact@v7
+          VARIANT: ${{ matrix.variant }}
+          ONEFILE: ${{ matrix.onefile }}
+          SU_SIGN_THUMBPRINT: ${{ steps.certificate.outputs.thumbprint }}
+        run: ./build.ps1 -Variant $env:VARIANT -OneFile:($env:ONEFILE -eq 'true') -Sign:([bool]$env:SU_SIGN_THUMBPRINT)
+
+      - name: Upload build
         id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: software-updater-${{ matrix.variant }}-${{ matrix.onefile == 'true' && 'onefile' || 'onedir' }}
+          name: ${{ matrix.artifact }}
           path: dist/
           if-no-files-found: error
-      # Optional free signing for open-source projects via SignPath
-      # Foundation (signpath.io). Configure SIGNPATH_* secrets; skipped
-      # when unset. The release job prefers these signed artifacts.
-      - name: Sign with SignPath (free, if configured)
+
+      # free signing for open source projects, see the README
+      - name: Sign with SignPath
         if: env.HAS_SIGNPATH == 'true'
-        uses: signpath/github-action-submit-signing-request@v3.3
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
           organization-id: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
@@ -81,92 +131,12 @@ jobs:
           signing-policy-slug: ${{ secrets.SIGNPATH_POLICY_SLUG }}
           github-artifact-id: ${{ steps.upload.outputs.artifact-id }}
           wait-for-completion: true
-          output-artifact-name: software-updater-${{ matrix.variant }}-${{ matrix.onefile == 'true' && 'onefile' || 'onedir' }}-signed
-          message: "Software Updater ${{ github.ref_name }}"
+          output-artifact-directory: signed
 
-  # Windows 10 (2022 image = Win10 19044) test + Standard build, since
-  # Win10 is a supported target alongside Win11.
-  build-windows10:
-    runs-on: windows-2022
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.13"
-      - name: Install pinned dependencies
-        run: python -m pip install -r requirements-build.txt
-      - name: Run tests
-        shell: pwsh
-        env:
-          QT_QPA_PLATFORM: offscreen
-        run: python -m pytest tests -q
-      - name: Build (Standard, one-directory)
-        shell: pwsh
-        run: .\build.ps1 -Variant Standard
-      - uses: actions/upload-artifact@v7
-        with:
-          name: software-updater-Windows10-Standard-onedir
-          path: dist/
-          if-no-files-found: error
-
-  release:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build, build-windows10]
-    runs-on: windows-latest
-    env:
-      HAS_SIGNPATH: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
-    steps:
-      - name: Download signed artifacts (SignPath)
+      - name: Upload signed build
         if: env.HAS_SIGNPATH == 'true'
-        uses: actions/download-artifact@v8
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          pattern: "*-signed"
-          path: artifacts
-      - name: Download unsigned artifacts
-        if: env.HAS_SIGNPATH != 'true'
-        uses: actions/download-artifact@v8
-        with:
-          path: artifacts
-      # Package release assets: the one-file build ships as a plain
-      # .exe; the one-directory builds ship as descriptively named zips.
-      # (Broad merge would collide the Win10/Win11 onedir folders.)
-      - name: Package release assets and checksums
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force release-assets | Out-Null
-          $ver = '${{ github.ref_name }}'
-          Get-ChildItem artifacts -Directory | ForEach-Object {
-            if ($_.Name -like '*onefile*') {
-              $exe = Get-ChildItem $_.FullName -Recurse -File -Filter *.exe | Select-Object -First 1
-              Copy-Item $exe.FullName "release-assets\Software Updater-$ver.exe"
-            } elseif ($_.Name -like '*Bundled*') {
-              Compress-Archive -Path "$($_.FullName)\*" -DestinationPath "release-assets\Software-Updater-$ver-Bundled-winget-win64.zip"
-            } elseif ($_.Name -like '*Windows10*') {
-              Compress-Archive -Path "$($_.FullName)\*" -DestinationPath "release-assets\Software-Updater-$ver-Standard-Windows10-win64.zip"
-            } else {
-              Compress-Archive -Path "$($_.FullName)\*" -DestinationPath "release-assets\Software-Updater-$ver-Standard-win64.zip"
-            }
-          }
-          Get-ChildItem release-assets -File |
-            Get-FileHash -Algorithm SHA256 |
-            ForEach-Object { "$($_.Hash.ToLower())  $($_.Name)" } |
-            Set-Content release-assets\SHA256SUMS.txt -Encoding ascii
-      - uses: softprops/action-gh-release@v2
-        with:
-          draft: true
-          generate_release_notes: true
-          body: |
-            ## Which download should I choose?
-
-            | File | For whom |
-            | --- | --- |
-            | `Software Updater-${{ github.ref_name }}.exe` | **Recommended for most users.** Portable single-file app for Windows 10 (1809+) / 11 with winget preinstalled (all normal Windows 11 and most Windows 10). Nothing to unzip - just run it. |
-            | `Software-Updater-${{ github.ref_name }}-Standard-win64.zip` | Windows 10/11 with winget, as a folder install (or if you prefer keeping the app in its own folder). Unzip, then run `Software Updater\Software Updater.exe`. |
-            | `Software-Updater-${{ github.ref_name }}-Standard-Windows10-win64.zip` | For Windows 10 specifically - same Standard folder build, compiled and tested on a Windows 10 runner. |
-            | `Software-Updater-${{ github.ref_name }}-Bundled-winget-win64.zip` | Systems **without** winget: Windows LTSC, Windows Server, or Store-less/debloated installs. Includes a winget payload - unzip the folder and run the exe inside. |
-            | `SHA256SUMS.txt` | SHA-256 checksums for verifying downloads. |
-
-            > Unsigned builds may trigger a Windows SmartScreen warning on first launch - choose "More info -> Run anyway".
-            >
-            > When publishing this draft, add the custom release message below this header (generated notes follow it automatically).
-          files: release-assets/**
+          name: ${{ matrix.artifact }}-signed
+          path: signed/
+          if-no-files-found: error

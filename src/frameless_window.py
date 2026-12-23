@@ -1,7 +1,6 @@
-from PyQt6.QtCore import Qt, QEvent, QPoint
-from PyQt6.QtGui import QMouseEvent, QIcon, QCursor, QGuiApplication
-from PyQt6.QtWidgets import (QMainWindow, QApplication, QHBoxLayout, QLabel, QPushButton,
-                             QVBoxLayout, QFrame, QWidget)
+from PyQt6.QtCore import QEvent, QPoint, Qt
+from PyQt6.QtGui import QCursor, QGuiApplication, QIcon, QMouseEvent
+from PyQt6.QtWidgets import QApplication, QFrame, QHBoxLayout, QLabel, QMainWindow, QPushButton, QVBoxLayout, QWidget
 
 import gui_functions
 
@@ -27,12 +26,13 @@ class FramelessWindow(QMainWindow):
         self._grabbed = False
         self.init_ui(content_widget)
         self.load_styles()
-        # Remembered size/position across restarts — stored centrally
+        # Remembered size/position across restarts -- stored centrally
         # in config.json via the content widget's AppConfig.
         self._app_config = getattr(content_widget, "config", None)
         self.close_to_tray = bool(getattr(self._app_config, "minimize_to_tray", False))
         self.force_quit = False
         from PyQt6.QtCore import QByteArray
+
         if self._app_config is not None and self._app_config.ui_window_geometry:
             self.restoreGeometry(QByteArray.fromBase64(self._app_config.ui_window_geometry.encode()))
         else:
@@ -42,6 +42,7 @@ class FramelessWindow(QMainWindow):
         if self._app_config is not None:
             self._app_config.ui_window_geometry = bytes(self.saveGeometry().toBase64()).decode()
             from config import save_config
+
             save_config(self._app_config)
 
     def closeEvent(self, event):
@@ -123,20 +124,34 @@ class FramelessWindow(QMainWindow):
         m, r = self.RESIZE_MARGIN, self.rect()
         top, bottom = p.y() < m, p.y() >= r.height() - m
         left, right = p.x() < m, p.x() >= r.width() - m
-        if top and left: return "top-left"
-        if top and right: return "top-right"
-        if bottom and left: return "bottom-left"
-        if bottom and right: return "bottom-right"
-        if left: return "left"
-        if right: return "right"
-        if top: return "top"
-        if bottom: return "bottom"
+        if top and left:
+            return "top-left"
+        if top and right:
+            return "top-right"
+        if bottom and left:
+            return "bottom-left"
+        if bottom and right:
+            return "bottom-right"
+        if left:
+            return "left"
+        if right:
+            return "right"
+        if top:
+            return "top"
+        if bottom:
+            return "bottom"
         return None
 
-    _CURSORS = {"left": Qt.CursorShape.SizeHorCursor, "right": Qt.CursorShape.SizeHorCursor,
-                "top": Qt.CursorShape.SizeVerCursor, "bottom": Qt.CursorShape.SizeVerCursor,
-                "top-left": Qt.CursorShape.SizeFDiagCursor, "bottom-right": Qt.CursorShape.SizeFDiagCursor,
-                "top-right": Qt.CursorShape.SizeBDiagCursor, "bottom-left": Qt.CursorShape.SizeBDiagCursor}
+    _CURSORS = {
+        "left": Qt.CursorShape.SizeHorCursor,
+        "right": Qt.CursorShape.SizeHorCursor,
+        "top": Qt.CursorShape.SizeVerCursor,
+        "bottom": Qt.CursorShape.SizeVerCursor,
+        "top-left": Qt.CursorShape.SizeFDiagCursor,
+        "bottom-right": Qt.CursorShape.SizeFDiagCursor,
+        "top-right": Qt.CursorShape.SizeBDiagCursor,
+        "bottom-left": Qt.CursorShape.SizeBDiagCursor,
+    }
 
     def _inside(self, global_pos: QPoint) -> bool:
         return self.geometry().contains(global_pos)
@@ -157,7 +172,7 @@ class FramelessWindow(QMainWindow):
         self._resize_start_geom = self.geometry()
         self._resize_start_pos = global_pos
         # Grab the mouse so move events keep arriving here even when the
-        # cursor crosses scrollbars/splitter handles/other widgets —
+        # cursor crosses scrollbars/splitter handles/other widgets --
         # previously those moves were swallowed and one axis of a
         # corner drag appeared dead.
         self.grabMouse()
@@ -175,10 +190,14 @@ class FramelessWindow(QMainWindow):
         g, s = self._resize_start_geom, self._resize_start_pos
         dx, dy = global_pos.x() - s.x(), global_pos.y() - s.y()
         x, y, w, h = g.x(), g.y(), g.width(), g.height()
-        if "left" in self._resize_dir: x, w = x + dx, w - dx
-        if "right" in self._resize_dir: w += dx
-        if "top" in self._resize_dir: y, h = y + dy, h - dy
-        if "bottom" in self._resize_dir: h += dy
+        if "left" in self._resize_dir:
+            x, w = x + dx, w - dx
+        if "right" in self._resize_dir:
+            w += dx
+        if "top" in self._resize_dir:
+            y, h = y + dy, h - dy
+        if "bottom" in self._resize_dir:
+            h += dy
         if w < self.minimumWidth():  # keep the anchored edge fixed
             x = x + (w - self.minimumWidth()) if "left" in self._resize_dir else x
             w = self.minimumWidth()
@@ -190,7 +209,7 @@ class FramelessWindow(QMainWindow):
     def mousePressEvent(self, event: QMouseEvent):
         if event.button() == Qt.MouseButton.LeftButton:
             pos = event.globalPosition().toPoint()
-            if (d := self._resize_dir_at(pos)):
+            if d := self._resize_dir_at(pos):
                 self._start_resize(d, pos)
 
     def mouseMoveEvent(self, event: QMouseEvent):
@@ -215,8 +234,12 @@ class FramelessWindow(QMainWindow):
 
     def eventFilter(self, obj, event):
         """App-level: hover cursor + edge-resize claiming; title-bar dragging."""
-        is_mouse = event.type() in (QEvent.Type.MouseMove, QEvent.Type.MouseButtonPress,
-                                    QEvent.Type.MouseButtonRelease, QEvent.Type.MouseButtonDblClick)
+        is_mouse = event.type() in (
+            QEvent.Type.MouseMove,
+            QEvent.Type.MouseButtonPress,
+            QEvent.Type.MouseButtonRelease,
+            QEvent.Type.MouseButtonDblClick,
+        )
         watched = obj is self or (isinstance(obj, QWidget) and self.isAncestorOf(obj))
         if is_mouse and watched:
             pos = event.globalPosition().toPoint()
@@ -229,9 +252,12 @@ class FramelessWindow(QMainWindow):
                     return True
             elif event.type() == QEvent.Type.MouseMove and not event.buttons():
                 self._set_hover_cursor(self._resize_dir_at(pos) if self._inside(pos) else None)
-            elif event.type() == QEvent.Type.MouseButtonPress \
-                    and event.button() == Qt.MouseButton.LeftButton and self._inside(pos) \
-                    and (d := self._resize_dir_at(pos)):
+            elif (
+                event.type() == QEvent.Type.MouseButtonPress
+                and event.button() == Qt.MouseButton.LeftButton
+                and self._inside(pos)
+                and (d := self._resize_dir_at(pos))
+            ):
                 self._start_resize(d, pos)
                 return True  # claim it: don't let the widget under the edge take it
         if obj == self.title_bar and not self.isMaximized():

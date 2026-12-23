@@ -13,7 +13,7 @@ WindowsAppRuntime.2                       Microsoft.WindowsAppRuntime.2 2.6.5.0 
 def test_table_rows_use_header_offsets():
     rows = gf._winget_table_rows(SAMPLE)
     assert rows[0] == ["7-Zip 25.01 (x64)", "7zip.7zip", "25.01", "26.06", "winget"]
-    # Long id leaves a single space before Version — offset slicing handles it.
+    # Long id leaves a single space before Version -- offset slicing handles it.
     assert rows[1][1] == "Microsoft.WindowsAppRuntime.2"
     assert rows[1][2] == "2.6.5.0" and rows[1][3] == "2.7.0"
 
@@ -42,9 +42,11 @@ def test_dedupe_apps():
 
 
 def test_parse_pinned_ids():
-    out = ("Name              Id        Version Source Pin type\n"
-           "---------------------------------------------------\n"
-           "7-Zip 26.06 (x64) 7zip.7zip 26.06   winget Gating   25.01\n")
+    out = (
+        "Name              Id        Version Source Pin type\n"
+        "---------------------------------------------------\n"
+        "7-Zip 26.06 (x64) 7zip.7zip 26.06   winget Gating   25.01\n"
+    )
     assert gf._parse_pinned_ids(out) == {"7zip.7zip"}
     assert gf._parse_pinned_ids("There are no pins configured.") == set()
     assert gf._parse_pinned_ids("") == set()

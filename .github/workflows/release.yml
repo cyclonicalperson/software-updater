@@ -1,15 +1,16 @@
-name: Build + Release
+name: Release
 
-# Manual release: Actions -> Build + Release -> Run workflow, enter the
-# version tag (e.g. v2.1.0). This creates/pushes the tag, builds every
-# variant by reusing build.yml, then drafts (or publishes) the GitHub
-# Release. Prefer leaving "Publish immediately" unchecked for review.
+# Two ways to release, both end in the same jobs:
+#   - push a vX.Y.Z tag (scripts/release.ps1 does it), always makes a draft
+#   - Actions -> Release -> Run workflow, which creates the tag itself
 
 on:
+  push:
+    tags: ["v*"]
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to create, e.g. v2.1.0 (must match APP_VERSION in config.py)"
+        description: "Release tag to create, e.g. v2.1.0 (must match APP_VERSION in src/config.py)"
         required: true
         type: string
       publish:
@@ -18,93 +19,80 @@ on:
         type: boolean
         default: false
 
-permissions:
-  contents: write
+permissions: {}
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
+  validate:
+    name: Validate tag
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Validate tag
+        shell: pwsh
+        env:
+          IS_NEW: ${{ github.event_name == 'workflow_dispatch' }}
+        run: ./.github/workflows/scripts/validate-tag.ps1 -Tag $env:TAG -New:($env:IS_NEW -eq 'true')
+
   build:
-    uses: ./.github/workflows/build.yml
+    name: Build
+    needs: validate
+    uses: $/.github/workflows/build.yml
+    permissions:
+      contents: read
+      actions: read # SignPath reads the job and its artifact
+    secrets:
+      SU_SIGN_PFX_B64: ${{ secrets.SU_SIGN_PFX_B64 }}
+      SU_SIGN_PFX_PASSWORD: ${{ secrets.SU_SIGN_PFX_PASSWORD }}
+      SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+      SIGNPATH_ORGANIZATION_ID: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
+      SIGNPATH_PROJECT_SLUG: ${{ secrets.SIGNPATH_PROJECT_SLUG }}
+      SIGNPATH_POLICY_SLUG: ${{ secrets.SIGNPATH_POLICY_SLUG }}
 
   release:
+    name: Release
     needs: build
     runs-on: windows-latest
+    permissions:
+      contents: write # push the tag, create the release
     env:
+      GH_TOKEN: ${{ github.token }}
       HAS_SIGNPATH: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
-      TAG: ${{ inputs.tag }}
     steps:
-      - uses: actions/checkout@v7
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.13"
-      - name: Validate tag and version sync
-        shell: pwsh
-        run: |
-          if ($env:TAG -notmatch '^v\d+\.\d+\.\d+$') { throw "Tag '$env:TAG' must look like v2.1.0" }
-          $existing = git ls-remote --tags origin "refs/tags/$env:TAG"
-          if ($existing) { throw "Tag $env:TAG already exists on origin." }
-          $appVersion = (python -c "from config import APP_VERSION; print(APP_VERSION)").Trim()
-          if ($env:TAG -ne "v$appVersion") {
-            throw "Tag $env:TAG does not match APP_VERSION $appVersion - bump config.py + software_updater.spec first."
-          }
-      - name: Create and push tag
-        shell: pwsh
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag -a $env:TAG -m "Software Updater $env:TAG"
-          git push origin $env:TAG
-      - name: Download signed artifacts (SignPath)
-        if: env.HAS_SIGNPATH == 'true'
-        uses: actions/download-artifact@v8
-        with:
-          pattern: "*-signed"
-          path: artifacts
-      - name: Download unsigned artifacts
-        if: env.HAS_SIGNPATH != 'true'
-        uses: actions/download-artifact@v8
-        with:
-          path: artifacts
-      - name: Package release assets and checksums
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force release-assets | Out-Null
-          $ver = $env:TAG
-          Get-ChildItem artifacts -Directory | ForEach-Object {
-            if ($_.Name -like '*onefile*') {
-              $exe = Get-ChildItem $_.FullName -Recurse -File -Filter *.exe | Select-Object -First 1
-              Copy-Item $exe.FullName "release-assets\Software Updater-$ver.exe"
-            } elseif ($_.Name -like '*Bundled*') {
-              Compress-Archive -Path "$($_.FullName)\*" -DestinationPath "release-assets\Software-Updater-$ver-Bundled-winget-win64.zip"
-            } elseif ($_.Name -like '*Windows10*') {
-              Compress-Archive -Path "$($_.FullName)\*" -DestinationPath "release-assets\Software-Updater-$ver-Standard-Windows10-win64.zip"
-            } else {
-              Compress-Archive -Path "$($_.FullName)\*" -DestinationPath "release-assets\Software-Updater-$ver-Standard-win64.zip"
-            }
-          }
-          Get-ChildItem release-assets -File |
-            Get-FileHash -Algorithm SHA256 |
-            ForEach-Object { "$($_.Hash.ToLower())  $($_.Name)" } |
-            Set-Content release-assets\SHA256SUMS.txt -Encoding ascii
-      - uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ inputs.tag }}
-          name: ${{ inputs.tag }}
-          draft: ${{ !inputs.publish }}
-          generate_release_notes: true
-          body: |
-            ## Which download should I choose?
+          persist-credentials: false
 
-            | File | For whom |
-            | --- | --- |
-            | `Software Updater-${{ inputs.tag }}.exe` | **Most people - start here.** Portable single-file app for Windows 10 (1809+) / 11 with winget preinstalled (all normal Windows 11 and most Windows 10). Nothing to unzip - just run it. |
-            | `Software-Updater-${{ inputs.tag }}-Standard-win64.zip` | Windows 10/11 with winget, as a folder install (or if you prefer keeping the app in its own folder). Unzip, then run `Software Updater\Software Updater.exe`. |
-            | `Software-Updater-${{ inputs.tag }}-Standard-Windows10-win64.zip` | Windows 10 specifically - same Standard folder build, compiled and tested on a Windows 10 runner. |
-            | `Software-Updater-${{ inputs.tag }}-Bundled-winget-win64.zip` | Systems **without** winget: Windows LTSC, Windows Server, or Store-less/debloated installs. Includes a winget payload - unzip the folder and run the exe inside. |
-            | `SHA256SUMS.txt` | SHA-256 checksums for verifying downloads. |
+      - name: Download builds
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: ${{ env.HAS_SIGNPATH == 'true' && '*-signed' || '*' }}
+          path: artifacts
 
-            > Unsigned builds may trigger a Windows SmartScreen warning on first launch - choose "More info -> Run anyway".
-            >
-            > When publishing this draft, add the custom release message below this header (generated notes follow it automatically).
-          files: release-assets/**
+      - name: Package assets and checksums
+        shell: pwsh
+        run: ./.github/workflows/scripts/package-release.ps1 -Tag $env:TAG -ArtifactsDir artifacts -OutDir release-assets
+
+      - name: Push tag
+        if: github.event_name == 'workflow_dispatch'
+        shell: pwsh
+        run: ./.github/workflows/scripts/push-tag.ps1 -Tag $env:TAG
+
+      - name: Create GitHub release
+        shell: pwsh
+        env:
+          PUBLISH: ${{ inputs.publish }}
+        run: ./.github/workflows/scripts/create-release.ps1 -Tag $env:TAG -AssetsDir release-assets -Publish:($env:PUBLISH -eq 'true')

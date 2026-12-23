@@ -145,7 +145,7 @@ def test_office_guidance_and_tasklist_parse():
 
 
 def test_source_repair(monkeypatch):
-    fake = patch_run(monkeypatch, {"source update": "done", "source list": "winget                  https://example"})
+    patch_run(monkeypatch, {"source update": "done", "source list": "winget                  https://example"})
     rc, out = gf.repair_sources()
     assert rc == 0 and "done" in out
     assert "example" in gf.winget_sources()

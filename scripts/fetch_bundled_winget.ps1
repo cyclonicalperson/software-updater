@@ -1,11 +1,11 @@
 <#
 .SYNOPSIS
   Optional (build-time only): downloads Microsoft's official winget
-  MSIX bundle, extracts the x64 app into bundled-winget\, which the
+  MSIX bundle, extracts the x64 app into src\bundled-winget\, which the
   PyInstaller spec then packages next to the app.
 
 .NOTES
-  * Run BEFORE `pyinstaller software_updater.spec`. bundled-winget\ is
+  * Run BEFORE `.\build.ps1 -Variant Bundled`. src\bundled-winget\ is
     gitignored - never commit the binaries (the bundle is ~219 MB).
   * winget is normally part of Windows (App Installer); the app uses
     the system winget first-class and only falls back to the bundled
@@ -23,7 +23,7 @@ $Sha256   = 'b2e5161a4e767b18965712a709ddb1b9c01e277a315deb0e125637fa2e627a3c'
 $Url      = "https://github.com/microsoft/winget-cli/releases/download/$Version/$Asset"
 
 $root   = Split-Path -Parent $PSScriptRoot
-$dest   = Join-Path $root 'bundled-winget'
+$dest   = Join-Path $root 'src\bundled-winget'
 $tmp    = Join-Path ([System.IO.Path]::GetTempPath()) "su-winget-$Version"
 New-Item -ItemType Directory -Force $tmp, $dest | Out-Null
 
@@ -45,4 +45,4 @@ if (-not (Test-Path (Join-Path $dest 'winget.exe'))) { throw "winget.exe missing
 
 Write-Host "Bundled winget extracted to $dest"
 & (Join-Path $dest 'winget.exe') --version
-Write-Host "Now build with: pyinstaller software_updater.spec"
+Write-Host "Now build with: .\build.ps1 -Variant Bundled"

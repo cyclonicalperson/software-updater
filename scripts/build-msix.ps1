@@ -9,7 +9,7 @@
 .NOTES
   Publisher in the manifest must match the signing cert Subject
   (default CN=Arsenijevic Dev). Identity/version tokens come from
-  config.py APP_VERSION. Requires the Windows SDK (makeappx/signtool).
+  src\config.py APP_VERSION. Requires the Windows SDK (makeappx/signtool).
 #>
 param(
     [string]$LayoutDir = 'dist\Software Updater',
@@ -26,7 +26,7 @@ $makeappx = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\ma
     Sort-Object FullName -Descending | Select-Object -First 1
 if (-not $makeappx) { throw "makeappx.exe not found - install the Windows SDK" }
 
-$ver = (python -c "from config import APP_VERSION; print(APP_VERSION)").Trim()
+$ver = (uv run --locked --directory src python -c "from config import APP_VERSION; print(APP_VERSION)").Trim()
 $parts = $ver.Split('.') + @('0','0','0')
 $quad = ($parts[0..3] -join '.')
 
@@ -34,7 +34,9 @@ $stage = Join-Path $env:TEMP "su-msix-stage"
 Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force "$stage\Assets" | Out-Null
 Copy-Item "$LayoutDir\*" $stage -Recurse -Force
-python -c "from PIL import Image; im=Image.open('icon.ico'); [im.resize((s,s), Image.LANCZOS).save(r'$stage\Assets\'+n) for s,n in [(50,'StoreLogo.png'),(150,'Square150x150Logo.png'),(44,'Square44x44Logo.png')]]"
+# the last frame in icon.ico is the 256px one
+uv run --locked python -c "from PyQt6.QtCore import Qt; from PyQt6.QtGui import QImageReader; r=QImageReader('src/icon.ico'); r.jumpToImage(r.imageCount()-1); im=r.read(); assert all([im.scaled(s,s,transformMode=Qt.TransformationMode.SmoothTransformation).save(r'$stage/Assets/'+n) for s,n in [(50,'StoreLogo.png'),(150,'Square150x150Logo.png'),(44,'Square44x44Logo.png')]])"
+if ($LASTEXITCODE -ne 0) { throw "creating the MSIX icons failed ($LASTEXITCODE)" }
 
 $manifest = Get-Content packaging\AppxManifest.xml -Raw
 $manifest = $manifest.Replace('__IDENTITY_NAME__', 'ArsenijevicDev.SoftwareUpdater').Replace('__PUBLISHER__', $Publisher).Replace('__VERSION__', $quad).Replace('__EXE_NAME__', $ExeName)
