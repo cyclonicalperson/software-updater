@@ -133,7 +133,7 @@ Measured for the Standard variant, and in general:
 
 |                       | One-file (single .exe)                                                  | One-directory (folder/zip)                             |
 | --------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------ |
-| Size                  | **35 MB**, one file                                                     | 91 MB folder (zips to ~35–40 MB)                       |
+| Size                  | **23 MB**, one file                                                     | 61 MB folder (zips to 24 MB)                           |
 | Portability           | Copy one file anywhere, run                                             | Copy/extract a folder first                            |
 | Startup               | Extracts payload to a temp folder on _every_ launch (slower cold start) | Starts directly from disk (faster)                     |
 | Bundled winget        | Impractical -- a ~200 MB payload would re-extract every launch           | **Bundled variant ships this way**                     |

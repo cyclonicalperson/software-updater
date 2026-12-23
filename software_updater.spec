@@ -1,6 +1,8 @@
 # -*- mode: python ; coding: utf-8 -*-
 import os
+from types import SimpleNamespace
 
+import pefile
 from PyInstaller.utils.win32.versioninfo import (
     FixedFileInfo,
     StringFileInfo,
@@ -10,6 +12,10 @@ from PyInstaller.utils.win32.versioninfo import (
     VarStruct,
     VSVersionInfo,
 )
+
+# pefile runs a full garbage collection after every DLL it reads, which took
+# half of the build time. PyInstaller turns that off too, but only later on.
+pefile.gc = SimpleNamespace(collect=lambda: None)
 
 _datas = [
     ("src/icon.ico", "."),
@@ -31,6 +37,8 @@ if _BUNDLED:
             "is missing -- run scripts\\fetch_bundled_winget.ps1 first."
         )
     _datas.append(("src/bundled-winget", "bundled-winget"))
+# optional parts of the standard library that nothing here uses
+_EXCLUDES = ["bz2", "decimal", "_pydecimal", "lzma", "multiprocessing", "unittest", "xml"]
 _ONEFILE = os.environ.get("SOFTWARE_UPDATER_ONEFILE") == "1"
 
 a = Analysis(
@@ -42,11 +50,28 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=[],
+    excludes=_EXCLUDES,
     noarchive=False,
     optimize=0,
     upx_dir="upx-5.0.0-win64",
 )
+
+# PyQt6 brings all of Qt's extras along, the app only needs the Windows
+# platform and style plugins and .ico support. PNG support is built into Qt.
+_QT = "PyQt6/Qt6/"
+_KEEP_PLUGINS = ("platforms/qwindows.dll", "styles/", "imageformats/qico.dll")
+_DROP_DLLS = ("opengl32sw.dll", "Qt6Network.dll", "Qt6Svg.dll")
+
+
+def _needed(entry):
+    name = entry[0].replace("\\", "/")
+    if name.startswith(_QT + "plugins/"):
+        return name.removeprefix(_QT + "plugins/").startswith(_KEEP_PLUGINS)
+    return not name.startswith(_QT + "translations/") and not name.endswith(_DROP_DLLS)
+
+
+a.binaries = [entry for entry in a.binaries if _needed(entry)]
+a.datas = [entry for entry in a.datas if _needed(entry)]
 pyz = PYZ(a.pure)
 
 _exe_kwargs = dict(
