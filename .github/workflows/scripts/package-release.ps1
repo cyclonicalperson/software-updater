@@ -9,7 +9,7 @@ $ErrorActionPreference = 'Stop'
 
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 $artifacts = @(Get-ChildItem $ArtifactsDir -Directory)
-if ($artifacts.Count -ne 4) { throw "Expected 4 build artifacts, found $($artifacts.Count): $($artifacts.Name -join ', ')" }
+if ($artifacts.Count -ne 3) { throw "Expected 3 build artifacts, found $($artifacts.Count): $($artifacts.Name -join ', ')" }
 
 foreach ($artifact in $artifacts) {
     if ($artifact.Name -like '*onefile*') {
@@ -21,7 +21,6 @@ foreach ($artifact in $artifacts) {
     }
     $flavor = switch -Wildcard ($artifact.Name) {
         '*Bundled*' { 'Bundled-winget'; break }
-        '*Windows10*' { 'Standard-Windows10'; break }
         default { 'Standard' }
     }
     Compress-Archive -Path "$($artifact.FullName)/*" -DestinationPath (Join-Path $OutDir "Software-Updater-$Tag-$flavor-win64.zip")

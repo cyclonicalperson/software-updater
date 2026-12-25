@@ -119,7 +119,10 @@ jobs:
           SU_SIGN_THUMBPRINT: ${{ steps.certificate.outputs.thumbprint }}
         run: ./build.ps1 -Variant $env:VARIANT -OneFile:($env:ONEFILE -eq 'true') -Sign:([bool]$env:SU_SIGN_THUMBPRINT)
 
+      # The Windows 10 runner entry is build verification only - its
+      # output is identical to the Standard onedir build, so no artifact.
       - name: Upload build
+        if: ${{ !contains(matrix.artifact, 'Windows10') }}
         id: upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -129,7 +132,7 @@ jobs:
 
       # free signing for open source projects, see the README
       - name: Sign with SignPath
-        if: env.HAS_SIGNPATH == 'true'
+        if: env.HAS_SIGNPATH == 'true' && !contains(matrix.artifact, 'Windows10')
         uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
@@ -141,7 +144,7 @@ jobs:
           output-artifact-directory: signed
 
       - name: Upload signed build
-        if: env.HAS_SIGNPATH == 'true'
+        if: env.HAS_SIGNPATH == 'true' && !contains(matrix.artifact, 'Windows10')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.artifact }}-signed
