@@ -19,6 +19,8 @@ See [Privacy Policy](PRIVACY.md) -- no telemetry or accounts; data stays on your
 - **Selective Updates**: Choose specific applications to update.
 - **Skip Updates**: Option to skip updates for selected applications.
 - **Process Control**: Ability to stop ongoing update processes.
+- **Per-app progress**: While updating, a thin strip under the overall bar shows each in-flight app with its phase (downloading/installing/verifying) and elapsed time, so a slow installer never looks frozen. Toggleable in Settings.
+- **Logon reminder (optional, off by default)**: Start the app hidden in the tray at Windows logon; it checks in the background and notifies only if updates are waiting. Uses a per-user startup entry — no admin needed, removed again when toggled off.
 
 ## Usage
 
@@ -42,7 +44,7 @@ Apps may be updated in two ways:
 The **Stop Update Process** button appears when the update process starts, and will stop further app updates. <br> Currently running updates will still finish.<br><br>
 The **Skip/Restore Updates for Selected App** button will appear when an app is selected, and moves the app to and from the **Skipped Updates** list.<br>
 
-The **cogwheel button** right of the progress bar opens the app config. Settings are saved permanently and also cover verifying updates after installing, silent installs / accepting winget agreements, showing unsupported apps, and confirmations before Update All / closing mid-update. The divider between the app list and the log can be dragged; window size and divider position are remembered.
+The **cogwheel button** right of the progress bar opens the app config. Settings are saved permanently and also cover verifying updates after installing, silent installs / accepting winget agreements, showing unsupported apps, and confirmations before Update All / closing mid-update. The tray, logon-reminder, and per-app progress toggles all apply immediately, no restart needed; hover the buttons in the **Data & support** section to see exactly what each one does. The divider between the app list and the log can be dragged; window size and divider position are remembered.
 
 - The **Number of Apps Updated at Once** setting is how many update processes will run at once. <br>Running many processes may slow down the entire system (since the app will utilize up to 100% of the CPU).<br><br>
 

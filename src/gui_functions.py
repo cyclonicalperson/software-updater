@@ -464,7 +464,8 @@ def collect_diagnostics(cfg=None) -> str:
     if cfg is not None:
         lines += [f"concurrent={cfg.concurrent_updates} sequential={cfg.sequential_updates} "
                   f"silent={cfg.silent_install} verify={cfg.verify_after_update} "
-                  f"tray={cfg.minimize_to_tray} bg_hours={cfg.background_check_hours}"]
+                  f"tray={cfg.minimize_to_tray} bg_hours={cfg.background_check_hours} "
+                  f"reminder={cfg.startup_reminder} app_progress={cfg.show_app_progress}"]
     log_path = os.path.join(config_dir(), "app.log")
     try:
         with open(log_path, encoding="utf-8", errors="replace") as f:

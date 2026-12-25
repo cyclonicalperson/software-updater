@@ -1,5 +1,17 @@
 # Changelog
 
+## [Unreleased]
+- Per-app progress strip: one busy bar per in-flight app (phase: downloading →
+  installing → verifying, elapsed timer, max 4 rows + "+N more") under the
+  overall progress bar, driven by streamed winget output. Toggleable
+  (`show_app_progress`, default on).
+- Optional logon reminder (`startup_reminder`, default off): a per-user Run
+  entry starts the app hidden in the tray at Windows logon and notifies only
+  when updates are available; cadence reuses the background-check setting.
+- Minimize-to-tray now applies live (tray icon created/removed in-session);
+  no restart required.
+- Exact-effect tooltips on all Data & support buttons in Settings.
+
 ## [2.1.1]
 - Build/CI maintenance: faster, smaller PyInstaller builds (unused Qt modules excluded), MSIX icons generated with PyQt6 (Pillow dropped).
 - Project migrated to `pyproject.toml` + `uv.lock` with `prek` hooks (lint, lockfile, workflow, tests); app code moved under `src/`.

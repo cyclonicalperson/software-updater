@@ -11,6 +11,8 @@
     "retry_other_scope": true,
     "check_for_app_updates": true,
     "minimize_to_tray": false,
+    "startup_reminder": false,
+    "show_app_progress": true,
     "background_check_hours": 0,
     "update_timeout_minutes": 30,
     "ui_font_size": 10,

@@ -104,6 +104,48 @@ def _status_icon(kind: str) -> QIcon:
     return _STATUS_ICONS[kind]
 
 
+REMINDER_RUN_VALUE = "SoftwareUpdaterReminder"
+_RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+
+
+def _reminder_run_command():
+    """Run-key command for the logon reminder, or None outside the frozen
+    app (source/dev mode must not register a python.exe entry)."""
+    if not getattr(sys, "frozen", False):
+        return None
+    return f'"{sys.executable}" --start-in-tray'
+
+
+def _set_run_value(name, command):
+    import winreg
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _RUN_KEY, 0,
+                       winreg.KEY_SET_VALUE) as key:
+        winreg.SetValueEx(key, name, 0, winreg.REG_SZ, command)
+
+
+def _delete_run_value(name):
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _RUN_KEY, 0,
+                            winreg.KEY_SET_VALUE) as key:
+            winreg.DeleteValue(key, name)
+    except FileNotFoundError:
+        pass
+
+
+def register_startup_reminder(command=None):
+    """Register/refresh the logon Run entry. False = skipped (source mode)."""
+    cmd = command if command is not None else _reminder_run_command()
+    if not cmd:
+        return False
+    _set_run_value(REMINDER_RUN_VALUE, cmd)
+    return True
+
+
+def unregister_startup_reminder():
+    _delete_run_value(REMINDER_RUN_VALUE)
+
+
 class _SelfUpdateSignals(QObject):
     available = pyqtSignal(str)  # release URL, or "" if up to date / check failed
 
@@ -265,7 +307,13 @@ class MainWindow(QWidget):
         for k in legacy.allKeys():
             legacy.remove(k)
         legacy.sync()
-        self.tray_notify = None  # callable(title,msg) set by tray setup in __main__
+        self.tray_notify = None  # callable(title,msg) set by _apply_tray()
+        self.tray_icon = None
+        self._tray_window = None  # FramelessWindow, attached in __main__
+        self._start_in_tray = False  # set from --start-in-tray in __main__
+        if self.config.startup_reminder:
+            # Repair a stale path (exe moved) on every enabled launch.
+            register_startup_reminder()
 
         # Exclusions load instantly (local file); app lists are fetched
         # asynchronously after the window shows (see refresh at end of
@@ -470,6 +518,73 @@ class MainWindow(QWidget):
             self._bg_timer.start(hours * 60 * 60 * 1000)
         else:
             self._bg_timer.stop()
+        self._apply_tray()
+
+    # --- system tray (live-created/removed with config) -------------------------
+    def attach_tray_window(self, window):
+        """Give _apply_tray() the frameless top-level window (set in __main__)."""
+        self._tray_window = window
+        if self.tray_icon is not None:
+            self.tray_icon.setParent(window)
+
+    def _tray_show_window(self):
+        w = self._tray_window
+        target = w or self
+        target.showNormal()
+        target.raise_()
+        target.activateWindow()
+
+    def _apply_tray(self):
+        """Create the tray icon when any tray-backed feature is on, remove
+        it when all are off — in-session, no restart (spec)."""
+        needed = bool(self.config.minimize_to_tray
+                      or int(self.config.background_check_hours or 0) > 0
+                      or self.config.startup_reminder
+                      or self._start_in_tray)
+        if needed and self.tray_icon is None and QSystemTrayIcon.isSystemTrayAvailable():
+            tray = QSystemTrayIcon(QIcon(gui_functions.resource_path("icon.ico")),
+                                   self._tray_window or self)
+            menu = QMenu()
+            menu.addAction("Open Software Updater",
+                           lambda: (self._tray_show_window(), self.refresh_lists_background()))
+            menu.addAction("Check for updates now",
+                           lambda: self.refresh_lists_background(force=True))
+
+            def _quit():
+                if self._tray_window is not None:
+                    self._tray_window.force_quit = True
+                    self._tray_window.close()
+                QApplication.quit()
+
+            menu.addAction("Quit", _quit)
+            tray.setContextMenu(menu)
+            tray.setToolTip("Software Updater (running in background)"
+                            if self.config.startup_reminder else "Software Updater")
+            tray.activated.connect(
+                lambda r: r in (QSystemTrayIcon.ActivationReason.DoubleClick,
+                                QSystemTrayIcon.ActivationReason.Trigger)
+                and self._tray_show_window())
+            tray.show()
+            self.tray_icon = tray
+            self.tray_notify = tray.showMessage
+        elif not needed and self.tray_icon is not None:
+            self.tray_icon.hide()
+            self.tray_icon.deleteLater()
+            self.tray_icon = None
+            self.tray_notify = None
+
+    def _apply_startup_reminder(self):
+        if self.config.startup_reminder:
+            if register_startup_reminder():
+                self._log("<font color='#9db8bd'>Logon reminder on: the app "
+                          "will start hidden in the tray at Windows logon.</font>")
+            else:
+                self._log("<font color='orange'>Logon reminder recorded, but "
+                          "not registered (only the packaged .exe can "
+                          "register its logon entry).</font>")
+        else:
+            unregister_startup_reminder()
+            self._log("<font color='#9db8bd'>Logon reminder off; startup entry removed.</font>")
 
     def _show_loading_placeholders(self):
         """Visible loading rows while the first check runs (no blank lists)."""
@@ -548,6 +663,9 @@ class MainWindow(QWidget):
         if startup:
             self._log(
                 f"<font color='#9db8bd'>Found {len(apps)} installed apps, {len(updates)} update(s) available.</font>")
+            # Hidden logon-reminder launch: the balloon is the whole point.
+            if self._start_in_tray and updates and self.tray_notify:
+                self.tray_notify("Software Updater", f"{len(updates)} update(s) available.")
         else:
             self._log(f"<font color='#9db8bd'>Background check: {len(updates)} update(s) available.</font>")
             if became > 0 and self.tray_notify:
@@ -734,6 +852,23 @@ class MainWindow(QWidget):
         settings_layout.addWidget(self.progress_bar)
         settings_layout.addWidget(self.settings_btn)
         self.bottom_layout.addLayout(settings_layout)
+
+        # Per-app progress strip (under the overall bar; hidden when idle).
+        # One busy bar per in-flight app with phase label + elapsed timer.
+        self._strip_rows: dict[str, dict] = {}
+        self.progress_strip = QWidget()
+        self.progress_strip.setObjectName("ProgressStrip")
+        strip_layout = QVBoxLayout(self.progress_strip)
+        strip_layout.setContentsMargins(0, 2, 0, 2)
+        strip_layout.setSpacing(3)
+        self._strip_more_label = QLabel("")
+        self._strip_more_label.setObjectName("StripMoreLabel")
+        self._strip_more_label.hide()
+        strip_layout.addWidget(self._strip_more_label)
+        self.progress_strip.hide()
+        self._strip_timer = QTimer(self)
+        self._strip_timer.timeout.connect(self._strip_tick)
+        self.bottom_layout.addWidget(self.progress_strip)
 
         # Status box (log) lives in the splitter's bottom pane: no more
         # fixed 25%-of-height cap, the user drags the splitter handle.
@@ -1024,6 +1159,7 @@ class MainWindow(QWidget):
         # Reset GUI progress widgets
         self.status_box.clear()
         self.progress_bar.setValue(0)
+        self._strip_clear()
 
         # Remove update buttons, show stop button
         self.start_btn.hide()
@@ -1041,6 +1177,7 @@ class MainWindow(QWidget):
                                      retry_other_scope=self.config.retry_other_scope)
         self.manager.stop_requested = False
         self.manager.update_progress.connect(self.update_status)
+        self.manager.app_progress.connect(self._on_app_progress)
         self.manager.update_app_being_processed.connect(
             lambda name: self._log(f"<b>Processing:</b> {name}")
         )
@@ -1100,6 +1237,7 @@ class MainWindow(QWidget):
         reappearing as if nothing happened.
         """
         self.updating = False
+        self._strip_clear()
         self._pending_verify = []
         attempted = self.last_attempted
         # Remember per-app outcomes (drives the pre-flight elevation warning)
@@ -1357,7 +1495,13 @@ class MainWindow(QWidget):
             _check("High contrast text", "high_contrast",
                    lambda: self._apply_high_contrast(self.config.high_contrast)),
             _check("Check for Software Updater updates on startup", "check_for_app_updates"),
-            _check("Minimize to system tray instead of closing (restart required)", "minimize_to_tray"),
+            _check("Minimize to system tray instead of closing", "minimize_to_tray",
+                   lambda: self._apply_tray()),
+            _check("Remind me about updates at Windows logon (app stays hidden in tray)",
+                   "startup_reminder",
+                   lambda: (self._apply_startup_reminder(), self._apply_tray())),
+            _check("Show per-app progress while updating", "show_app_progress",
+                   lambda: self._apply_app_progress_visibility()),
             _check("Confirm before closing while updates run", "confirm_close_while_updating"),
         ])
 
@@ -1366,18 +1510,32 @@ class MainWindow(QWidget):
         support_lay = QVBoxLayout(support_group)
         bundle_row = QHBoxLayout()
         export_btn = QPushButton("Export config bundle…")
+        export_btn.setToolTip(
+            "Save a zip containing config.json, exclusions.json, the app.log "
+            "tail, and your winget pins/sources, to a file you choose. "
+            "Nothing is uploaded anywhere.")
         export_btn.clicked.connect(self._export_bundle)
         import_btn = QPushButton("Import config bundle…")
+        import_btn.setToolTip(
+            "Replace your current config.json and exclusions.json with the "
+            "copies inside the chosen bundle zip, and re-apply the winget "
+            "pins stored in it. Other files in the zip are ignored.")
         import_btn.clicked.connect(self._import_bundle)
         bundle_row.addWidget(export_btn); bundle_row.addWidget(import_btn)
         support_lay.addLayout(bundle_row)
         support_row = QHBoxLayout()
         diag_btn = QPushButton("Copy diagnostics")
-        diag_btn.setToolTip("Copy versions, elevation, pins and app.log tail to the clipboard")
+        diag_btn.setToolTip(
+            "Copy a diagnostics report to the clipboard: versions, elevation "
+            "status, config directory, winget pins and sources, current "
+            "settings, and the tail of app.log. Pastes anywhere; nothing is sent.")
         diag_btn.clicked.connect(self.copy_diagnostics)
         support_row.addWidget(diag_btn)
         repair_btn = QPushButton("Repair winget sources")
-        repair_btn.setToolTip("Run 'winget source update' to refresh package indexes")
+        repair_btn.setToolTip(
+            "Run 'winget source update' to re-download the package indexes "
+            "from all sources. Fixes stale or broken search results; does "
+            "not install, update, or remove any app.")
         repair_btn.clicked.connect(self._repair_sources)
         support_row.addWidget(repair_btn)
         support_lay.addLayout(support_row)
@@ -1389,6 +1547,7 @@ class MainWindow(QWidget):
         layout.addWidget(interface_group)
         layout.addWidget(support_group)
         close_btn = QPushButton("Close")
+        close_btn.setToolTip("Close settings. Every change above is already saved.")
         close_btn.setObjectName("SettingsCloseButton")
         close_btn.clicked.connect(dialog.accept)
         layout.addWidget(close_btn)
@@ -1439,6 +1598,96 @@ class MainWindow(QWidget):
         self.config.last_tab = self.stack.currentIndex()
         save_config(self.config)
 
+    # --- per-app progress strip -------------------------------------------------
+    _STRIP_MAX_ROWS = 4
+
+    def _strip_app_name(self, app_id):
+        for a in list(getattr(self, "last_attempted", [])) + self.updates_list + self.apps_list:
+            if a.get("id") == app_id:
+                return a.get("name", app_id)
+        return app_id
+
+    def _on_app_progress(self, app_id, phase):
+        """Create/update the strip row for one in-flight app."""
+        if not app_id or not getattr(self.config, "show_app_progress", True):
+            return
+        row = self._strip_rows.get(app_id)
+        if row is None:
+            widget = QWidget()
+            lay = QHBoxLayout(widget)
+            lay.setContentsMargins(0, 0, 0, 0)
+            lay.setSpacing(8)
+            name_lbl = QLabel(self._strip_app_name(app_id))
+            name_lbl.setObjectName("StripNameLabel")
+            name_lbl.setFixedWidth(150)
+            mid = QWidget()
+            mid_lay = QVBoxLayout(mid)
+            mid_lay.setContentsMargins(0, 0, 0, 0)
+            mid_lay.setSpacing(2)
+            phase_lbl = QLabel(phase)
+            phase_lbl.setObjectName("StripPhaseLabel")
+            bar = QProgressBar()
+            bar.setObjectName("AppProgressBar")
+            bar.setRange(0, 0)  # busy/indeterminate: spike proved no % exists
+            bar.setFixedHeight(5)
+            bar.setTextVisible(False)
+            mid_lay.addWidget(phase_lbl)
+            mid_lay.addWidget(bar)
+            time_lbl = QLabel("0:00")
+            time_lbl.setObjectName("StripTimeLabel")
+            lay.addWidget(name_lbl)
+            lay.addWidget(mid, 1)
+            lay.addWidget(time_lbl)
+            self.progress_strip.layout().insertWidget(
+                self.progress_strip.layout().count() - 1, widget)
+            row = {"widget": widget, "phase": phase_lbl, "bar": bar,
+                   "time": time_lbl, "started": time.monotonic()}
+            self._strip_rows[app_id] = row
+        if phase and phase != "unknown":
+            row["phase"].setText(phase)
+            row["phase"].setProperty("phase", "installing" if phase == "installing" else "")
+            row["phase"].style().unpolish(row["phase"]); row["phase"].style().polish(row["phase"])
+            row["bar"].setProperty("phase", "installing" if phase == "installing" else "")
+            row["bar"].style().unpolish(row["bar"]); row["bar"].style().polish(row["bar"])
+        self._strip_relayout()
+
+    def _strip_finish(self, app_id):
+        row = self._strip_rows.pop(app_id, None)
+        if row is not None:
+            row["widget"].deleteLater()
+            self._strip_relayout()
+
+    def _strip_clear(self):
+        for app_id in list(self._strip_rows):
+            self._strip_finish(app_id)
+
+    def _strip_relayout(self):
+        visible = bool(self._strip_rows) and getattr(self.config, "show_app_progress", True)
+        self.progress_strip.setVisible(visible)
+        if not self._strip_timer.isActive() and visible:
+            self._strip_timer.start(1000)
+        elif not visible:
+            self._strip_timer.stop()
+        overflow = 0
+        for i, row in enumerate(self._strip_rows.values()):
+            shown = i < self._STRIP_MAX_ROWS
+            row["widget"].setVisible(shown)
+            if not shown:
+                overflow += 1
+        self._strip_more_label.setText(f"+{overflow} more updating…" if overflow else "")
+        self._strip_more_label.setVisible(overflow > 0)
+
+    def _strip_tick(self):
+        for row in self._strip_rows.values():
+            secs = int(time.monotonic() - row["started"])
+            row["time"].setText(f"{secs // 60}:{secs % 60:02d}")
+
+    def _apply_app_progress_visibility(self):
+        if not getattr(self.config, "show_app_progress", True):
+            self._strip_clear()
+        else:
+            self._strip_relayout()
+
     def update_status(self, progress, message):
         """Prints the update status of apps in the update process to the status box."""
         self.progress_bar.setValue(progress)
@@ -1453,9 +1702,11 @@ class MainWindow(QWidget):
                     else "restart" if status.startswith("Installed (restart")
                     else "failed" if status.startswith(("Could not", "Timed out", "Installation cancelled"))
                     else None)
+            app_id = next((a.get("id") for a in self.last_attempted
+                           if a.get("name") == app_name.strip()), None)
+            if app_id:
+                self._strip_finish(app_id)
             if kind:
-                app_id = next((a.get("id") for a in self.last_attempted
-                               if a.get("name") == app_name.strip()), None)
                 self._set_app_status(app_id, kind)
         if "All updates completed" in message:
             # Don't declare completion yet - verification verdicts follow.
@@ -1577,7 +1828,22 @@ if __name__ == "__main__":
             pass
         sys.exit(0)
 
-    application = QApplication(sys.argv)
+    # Logon-reminder mode: hidden resident tray process. A named mutex
+    # keeps a second trigger (or a manual launch) from stacking copies.
+    start_in_tray = "--start-in-tray" in sys.argv
+    _instance_mutex = None
+    if start_in_tray:
+        try:
+            import ctypes
+            _instance_mutex = ctypes.windll.kernel32.CreateMutexW(
+                None, False, "ArsenijevicDev.SoftwareUpdater.Reminder")
+            if ctypes.windll.kernel32.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
+                sys.exit(0)
+        except Exception:
+            _instance_mutex = None  # guard is best-effort; never block startup
+
+    application = QApplication(
+        [sys.argv[0]] + [a for a in sys.argv[1:] if a != "--start-in-tray"])
     application.setApplicationName("Software Updater")
     application.setOrganizationName("Arsenijevic Dev")
     app_icon = QIcon(gui_functions.resource_path("icon.ico"))
@@ -1594,23 +1860,15 @@ if __name__ == "__main__":
     window.setWindowIcon(app_icon)
     application.aboutToQuit.connect(main_widget.save_ui_state)
     application.aboutToQuit.connect(window.save_geometry)
-    window.show()
 
-    # System tray (only when minimize-to-tray or background checks are on)
-    if (main_widget.config.minimize_to_tray or main_widget.config.background_check_hours) \
-            and QSystemTrayIcon.isSystemTrayAvailable():
-        tray = QSystemTrayIcon(app_icon, window)
-        menu = QMenu()
-        menu.addAction("Open Software Updater",
-                       lambda: (window.showNormal(), window.raise_(), main_widget.refresh_lists_background()))
-        menu.addAction("Check for updates now", lambda: main_widget.refresh_lists_background(force=True))
-        menu.addAction("Quit", lambda: (setattr(window, "force_quit", True), window.close(), application.quit()))
-        tray.setContextMenu(menu)
-        tray.setToolTip("Software Updater")
-        tray.activated.connect(lambda r: r in (QSystemTrayIcon.ActivationReason.DoubleClick,
-                                               QSystemTrayIcon.ActivationReason.Trigger)
-                               and (window.showNormal(), window.raise_()))
-        tray.show()
-        main_widget.tray_notify = tray.showMessage
+    # System tray: created/removed live by _apply_tray() as config toggles.
+    main_widget._start_in_tray = start_in_tray
+    main_widget.attach_tray_window(window)
+    main_widget._apply_tray()
+
+    if not start_in_tray:
+        window.show()
+    # else: stay hidden in the tray; the startup refresh notifies if
+    # updates exist (see _apply_refreshed_lists).
 
     sys.exit(application.exec())

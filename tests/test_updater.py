@@ -6,15 +6,34 @@ import updater
 from updater import UpdateManager
 
 
+class _FakeStream:
+    """Async stream with the read(n) surface _drain_process consumes."""
+
+    def __init__(self, data=b"", delay=0):
+        self._data, self._delay = data, delay
+
+    async def read(self, n=-1):
+        if self._delay:
+            await asyncio.sleep(self._delay)
+            self._delay = 0
+        chunk, self._data = self._data[:4096], self._data[4096:]
+        return chunk
+
+
 class FakeProc:
     def __init__(self, out="", rc=0, delay=0):
         self._out, self.returncode, self._delay = out.encode(), rc, delay
         self.killed = False
+        self.stdout = _FakeStream(self._out, delay)
+        self.stderr = _FakeStream(b"")
 
     async def communicate(self):
         if self._delay:
             await asyncio.sleep(self._delay)
         return self._out, b""
+
+    async def wait(self):
+        return self.returncode
 
     def kill(self):
         self.killed = True
@@ -94,10 +113,21 @@ def test_concurrency_limit_respected():
     class SlowProc:
         returncode = 0
 
+        def __init__(self):
+            self.stdout = _FakeStream(b"Successfully installed", delay=0.05)
+            self.stderr = _FakeStream(b"")
+            self._finished = False
+
         async def communicate(self):
             await asyncio.sleep(0.05)
             state["active"] -= 1
             return b"Successfully installed", b""
+
+        async def wait(self):
+            if not self._finished:
+                self._finished = True
+                state["active"] -= 1
+            return 0
 
         def kill(self):
             pass
@@ -245,3 +275,40 @@ def test_fallback_only_when_not_found(manager, monkeypatch):
     monkeypatch.setattr(updater.asyncio, "create_subprocess_exec", fake_exec)
     assert asyncio.run(manager.winget_update({"id": "X.Y", "name": "X"})) == manager.SUCCESS
     assert len(calls) == 2
+
+
+def test_app_progress_phase_markers(manager, monkeypatch):
+    phases = []
+    manager.app_progress.connect(lambda app_id, phase: phases.append((app_id, phase)))
+    out = ("Downloading https://example.invalid/app.msi\r\n"
+           "Successfully verified installer hash\r\n"
+           "Successfully installed")
+    monkeypatch.setattr(updater.asyncio, "create_subprocess_exec",
+                        lambda *a, **k: _coro(FakeProc(out, 0)))
+    assert asyncio.run(manager.winget_update({"id": "P.Q", "name": "App"})) == manager.SUCCESS
+    assert ("P.Q", "downloading") in phases
+    assert ("P.Q", "installing") in phases
+    # unknown precedes the markers; verifying is emitted before re-check.
+    assert ("P.Q", "verifying") in phases
+    assert phases.index(("P.Q", "downloading")) < phases.index(("P.Q", "installing"))
+
+
+async def _coro(value):
+    return value
+
+
+def test_unknown_version_retries_with_include_unknown(manager, monkeypatch):
+    calls = []
+    seq = [FakeProc("This package's version number cannot be determined. "
+                    "To upgrade it anyway, add the argument --include-unknown "
+                    "to your previous command.", 2316632107),
+           FakeProc("Successfully installed", 0)]
+
+    async def fake_exec(*cmd, **kw):
+        calls.append(cmd)
+        return seq.pop(0)
+
+    monkeypatch.setattr(updater.asyncio, "create_subprocess_exec", fake_exec)
+    assert asyncio.run(manager.winget_update({"id": "OpenAL", "name": "OpenAL"})) == manager.SUCCESS
+    assert "--include-unknown" in calls[1]
+    assert "--include-unknown" not in calls[0]

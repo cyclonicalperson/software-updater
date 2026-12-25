@@ -399,3 +399,153 @@ def test_close_to_tray_hides(canned):
     win.close()
     # now actually closes (no error); restore for fixture teardown
     win.show()
+
+
+def test_close_to_tray_follows_config_live(canned):
+    mw, win = make_window(canned)
+    mw.config.minimize_to_tray = True
+    assert win.close_to_tray is True
+    win.show()
+    win.close()
+    assert win.isHidden()
+    mw.config.minimize_to_tray = False
+    assert win.close_to_tray is False
+    win.show()
+    win.close()
+
+
+def test_app_progress_strip_rows_cap_and_toggle(canned):
+    mw, win = make_window(canned)
+    mw.last_attempted = [{"id": f"A{i}.B", "name": f"App{i}"} for i in range(6)]
+    for i in range(6):
+        mw._on_app_progress(f"A{i}.B", "downloading")
+    assert len(mw._strip_rows) == 6
+    assert mw.progress_strip.isVisible()
+    shown = [r for r in mw._strip_rows.values() if not r["widget"].isHidden()]
+    assert len(shown) == 4
+    assert mw._strip_more_label.text() == "+2 more updating…"
+    # elapsed timer ticks from row start
+    import time as _time
+    mw._strip_rows["A0.B"]["started"] = _time.monotonic() - 65
+    mw._strip_tick()
+    assert mw._strip_rows["A0.B"]["time"].text() == "1:05"
+    # phase change tints the bar via the dynamic property
+    mw._on_app_progress("A0.B", "installing")
+    assert mw._strip_rows["A0.B"]["phase"].text() == "installing"
+    assert mw._strip_rows["A0.B"]["bar"].property("phase") == "installing"
+    assert mw._strip_rows["A0.B"]["phase"].property("phase") == "installing"
+    # labels carry objectNames so QSS gives them readable colors
+    assert mw._strip_rows["A0.B"]["phase"].objectName() == "StripPhaseLabel"
+    qss = open(__import__("os").path.join(
+        __import__("gui_functions").resource_path("gui_styles.qss"))).read()
+    for sel in ("QLabel#StripNameLabel", "QLabel#StripPhaseLabel", "QLabel#StripTimeLabel"):
+        assert sel in qss
+    mw._strip_finish("A0.B")
+    assert len(mw._strip_rows) == 5
+    assert mw._strip_more_label.text() == "+1 more updating…"
+    mw._strip_clear()
+    assert not mw._strip_rows and mw.progress_strip.isHidden()
+    # toggle off: no rows are created
+    mw.config.show_app_progress = False
+    mw._on_app_progress("A1.B", "downloading")
+    assert not mw._strip_rows
+    win.close()
+
+
+def test_live_tray_create_remove(canned, monkeypatch):
+    import gui as gui_mod
+    from types import SimpleNamespace
+
+    class FakeTray:
+        instances = []
+
+        def __init__(self, icon, parent=None):
+            self.shown = False
+            self.deleted = False
+            self.activated = SimpleNamespace(connect=lambda f: None)
+            FakeTray.instances.append(self)
+
+        @staticmethod
+        def isSystemTrayAvailable():
+            return True
+
+        def show(self):
+            self.shown = True
+
+        def hide(self):
+            self.shown = False
+
+        def deleteLater(self):
+            self.deleted = True
+
+        def setParent(self, p):
+            pass
+
+        def setContextMenu(self, m):
+            pass
+
+        def setToolTip(self, t):
+            self.tooltip = t
+
+        def showMessage(self, title, msg):
+            pass
+
+    monkeypatch.setattr(gui_mod, "QSystemTrayIcon", FakeTray)
+    mw, win = make_window(canned)
+    mw.attach_tray_window(win)
+    mw.config.minimize_to_tray = True
+    mw._apply_tray()
+    assert mw.tray_icon is not None and mw.tray_icon.shown
+    assert mw.tray_notify is not None
+    mw.config.minimize_to_tray = False
+    mw._apply_tray()
+    assert mw.tray_icon is None and mw.tray_notify is None
+    assert FakeTray.instances[-1].deleted
+    win.close()
+
+
+def test_reminder_registration_mocked(monkeypatch):
+    import gui as gui_mod
+    calls = []
+    monkeypatch.setattr(gui_mod, "_set_run_value", lambda n, c: calls.append(("set", n, c)))
+    monkeypatch.setattr(gui_mod, "_delete_run_value", lambda n: calls.append(("del", n)))
+    monkeypatch.setattr(gui_mod, "_reminder_run_command",
+                        lambda: '"C:\\SU\\updater.exe" --start-in-tray')
+    assert gui_mod.register_startup_reminder() is True
+    assert calls == [("set", "SoftwareUpdaterReminder", '"C:\\SU\\updater.exe" --start-in-tray')]
+    gui_mod.unregister_startup_reminder()
+    assert calls[-1] == ("del", "SoftwareUpdaterReminder")
+    # source/dev mode: no command -> skipped, nothing written
+    monkeypatch.setattr(gui_mod, "_reminder_run_command", lambda: None)
+    assert gui_mod.register_startup_reminder() is False
+    assert len(calls) == 2
+
+
+def test_settings_dialog_tooltips_and_new_toggles(canned, monkeypatch):
+    from PyQt6.QtWidgets import QCheckBox, QPushButton
+    import gui as gui_mod
+    mw, win = make_window(canned)
+    registered = []
+    monkeypatch.setattr(gui_mod, "register_startup_reminder", lambda: registered.append(True) or True)
+    monkeypatch.setattr(gui_mod, "unregister_startup_reminder", lambda: registered.append(False))
+    captured = {}
+    monkeypatch.setattr(QDialog, "exec", lambda self: captured.setdefault("d", self))
+    mw.open_settings_dialog()
+    dlg = captured["d"]
+    buttons = {b.text(): b for b in dlg.findChildren(QPushButton)}
+    assert "your winget pins" in buttons["Export config bundle…"].toolTip()
+    assert "Replace your current" in buttons["Import config bundle…"].toolTip()
+    assert "clipboard" in buttons["Copy diagnostics"].toolTip()
+    assert "winget source update" in buttons["Repair winget sources"].toolTip()
+    checks = {c.text(): c for c in dlg.findChildren(QCheckBox)}
+    reminder = next(c for t, c in checks.items() if "logon" in t)
+    assert not reminder.isChecked()  # off by default
+    reminder.setChecked(True)
+    assert mw.config.startup_reminder is True
+    assert registered == [True]
+    strip = next(c for t, c in checks.items() if "per-app progress" in t)
+    assert strip.isChecked()  # on by default
+    strip.setChecked(False)
+    assert mw.config.show_app_progress is False
+    dlg.close()
+    win.close()

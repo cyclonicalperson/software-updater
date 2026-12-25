@@ -58,6 +58,11 @@ class AppConfig:
     retry_other_scope: bool = True
     check_for_app_updates: bool = True
     minimize_to_tray: bool = False
+    # Logon reminder: HKCU Run entry launches --start-in-tray at logon;
+    # cadence still comes from background_check_hours. Off by default.
+    startup_reminder: bool = False
+    # Per-app progress strip under the overall bar (busy bars + phase).
+    show_app_progress: bool = True
     background_check_hours: int = 0  # 0 = off
     update_timeout_minutes: int = 30  # per app; 0 = no timeout
     ui_font_size: int = 10

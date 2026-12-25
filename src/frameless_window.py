@@ -29,7 +29,7 @@ class FramelessWindow(QMainWindow):
         # Remembered size/position across restarts -- stored centrally
         # in config.json via the content widget's AppConfig.
         self._app_config = getattr(content_widget, "config", None)
-        self.close_to_tray = bool(getattr(self._app_config, "minimize_to_tray", False))
+        self._close_to_tray_override = None
         self.force_quit = False
         from PyQt6.QtCore import QByteArray
 
@@ -37,6 +37,18 @@ class FramelessWindow(QMainWindow):
             self.restoreGeometry(QByteArray.fromBase64(self._app_config.ui_window_geometry.encode()))
         else:
             self.resize(600, 565)
+
+    @property
+    def close_to_tray(self):
+        """Live-read from config (toggle applies without restart);
+        an explicit assignment (tests/legacy) overrides until cleared."""
+        if self._close_to_tray_override is not None:
+            return self._close_to_tray_override
+        return bool(getattr(self._app_config, "minimize_to_tray", False))
+
+    @close_to_tray.setter
+    def close_to_tray(self, value):
+        self._close_to_tray_override = bool(value)
 
     def save_geometry(self):
         if self._app_config is not None:

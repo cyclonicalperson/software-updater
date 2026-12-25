@@ -7,9 +7,21 @@ import gui_functions as gf
 from gui_functions import winget_cmd
 
 
+# Streamed-output phase markers (spike-proven stable winget lines; piped
+# winget emits no % at all, so phase text is the only liveness signal).
+_PHASE_MARKERS = (
+    ("downloading", "downloading http"),
+    ("installing", "successfully verified installer hash"),
+    ("installing", "starting package install"),
+)
+
+
 class UpdateManager(QObject):
     update_progress = pyqtSignal(int, str)
     update_app_being_processed = pyqtSignal(str)
+    # (app_id, phase) with phase in {"unknown", "downloading",
+    # "installing", "verifying"}; emitted on phase changes only.
+    app_progress = pyqtSignal(str, str)
     completed = pyqtSignal()
 
     def __init__(self, concurrent_limit, silent=True, accept_agreements=True, timeout_minutes=30,
@@ -86,6 +98,7 @@ class UpdateManager(QObject):
 
         try:
             self.update_app_being_processed.emit(app['name'])
+            self.app_progress.emit(app.get('id', ''), "unknown")
             update_status = await self.process_app(app)
 
             async with self.lock:  # Lock for shared variable updates
@@ -99,10 +112,10 @@ class UpdateManager(QObject):
     # Outcomes of a single `winget upgrade` attempt.
     (SUCCESS, NO_UPGRADE, NOT_FOUND, FAILED,
      NO_APPLICABLE, NEEDS_ADMIN, CANCELLED, RESTART_REQUIRED, TIMEOUT, VERIFIED,
-     USER_SCOPE_ADMIN, TECH_CHANGED) = (
+     USER_SCOPE_ADMIN, TECH_CHANGED, UNKNOWN_VERSION) = (
         "success", "no_upgrade", "not_found", "failed",
         "no_applicable", "needs_admin", "cancelled", "restart_required", "timeout", "verified",
-        "user_scope_admin", "tech_changed")
+        "user_scope_admin", "tech_changed", "unknown_version")
 
     async def process_app(self, app):
         """Handle each app update, returning a status the GUI shows verbatim."""
@@ -138,11 +151,18 @@ class UpdateManager(QObject):
         each attempted/downloaded twice).
         """
         outcome = await self.run_winget_update_option(app, "--id")
+        if outcome == self.UNKNOWN_VERSION and not self.stop_requested:
+            # winget refuses when the installed version is undeterminable
+            # (e.g. OpenAL) unless told to proceed anyway; retry once.
+            logging.info(f"{app.get('name')} has an undeterminable version; "
+                         "retrying with --include-unknown")
+            outcome = await self.run_winget_update_option(app, "--id", include_unknown=True)
         if outcome == self.NOT_FOUND and not self.stop_requested:
             outcome = await self.run_winget_update_option(app, "--name")
         # Immediate per-app verification: only a version re-check can
         # turn "installer reported success" into a confirmed update.
         if outcome in (self.SUCCESS, self.RESTART_REQUIRED) and not self.stop_requested:
+            self.app_progress.emit(app.get('id', ''), "verifying")
             if await self._verify_version(app) is True:
                 return self.VERIFIED
             # Still old (or unknown): retry once with --scope user, but only
@@ -191,7 +211,42 @@ class UpdateManager(QObject):
             return None
         return None
 
-    async def run_winget_update_option(self, app, option, scope=None):
+    async def _drain_process(self, process, app):
+        """Stream stdout+stderr concurrently, accumulating the exact bytes
+        the classifier consumes, and emit `app_progress` on phase changes.
+
+        A reader that errors mid-stream just stops; whatever text was
+        accumulated is still classified (fallback per plan).
+        """
+        out_b, err_b = bytearray(), bytearray()
+        state = {"phase": "unknown"}
+
+        def note(chunk: bytes):
+            text = chunk.decode("utf-8", "replace").lower()
+            for phase, marker in _PHASE_MARKERS:
+                if marker in text and state["phase"] != phase:
+                    state["phase"] = phase
+                    self.app_progress.emit(app.get("id", ""), phase)
+
+        async def drain(stream, sink):
+            if stream is None:
+                return
+            try:
+                while True:
+                    chunk = await stream.read(4096)
+                    if not chunk:
+                        break
+                    sink.extend(chunk)
+                    note(chunk)
+            except Exception:
+                logging.debug("winget stream reader stopped early", exc_info=True)
+
+        await asyncio.gather(drain(process.stdout, out_b),
+                             drain(process.stderr, err_b),
+                             process.wait())
+        return bytes(out_b), bytes(err_b)
+
+    async def run_winget_update_option(self, app, option, scope=None, include_unknown=False):
         """Run one winget upgrade attempt (argv list, no shell) and classify it."""
         name_or_id = app.get("name" if option == "--name" else "id")
         if not name_or_id:
@@ -206,6 +261,8 @@ class UpdateManager(QObject):
             cmd += ["--accept-source-agreements", "--accept-package-agreements"]
         if scope:
             cmd += ["--scope", scope]
+        if include_unknown:
+            cmd.append("--include-unknown")
         cmd.append("--disable-interactivity")
         logging.debug("Running: %s", " ".join(cmd))
         process = None
@@ -217,7 +274,7 @@ class UpdateManager(QObject):
             self._processes.add(process)
             try:
                 stdout_b, stderr_b = await asyncio.wait_for(
-                    process.communicate(), timeout=self.timeout_seconds)
+                    self._drain_process(process, app), timeout=self.timeout_seconds)
             except asyncio.TimeoutError:
                 logging.warning(f"Timed out after {self.timeout_seconds}s updating "
                                 f"{app.get('name', 'Unknown')} ({option}); killing winget")
@@ -243,6 +300,11 @@ class UpdateManager(QObject):
         if "No available upgrade found" in combined or "No newer package versions" in combined:
             return self.NO_UPGRADE
         # Distinct, actionable failures seen in practice:
+        if "version number cannot be determined" in combined \
+                or "--include-unknown" in combined:
+            # 0x8a15002b variant: installed version unknown (e.g. OpenAL);
+            # winget only upgrades it with --include-unknown.
+            return self.UNKNOWN_VERSION
         if "No applicable upgrade found" in combined:
             # 0x8a15002b: newer version exists in the source but does
             # not apply to this OS/arch/requirements (e.g. Viber).

@@ -80,6 +80,37 @@ QProgressBar::chunk {
     margin: 1px;
 }
 
+/* Per-app strip bars: thin busy bars, amber while installing */
+QProgressBar#AppProgressBar {
+    height: 5px;
+    border: 1px solid #444;
+    border-radius: 2px;
+    background-color: #161616;
+}
+QProgressBar#AppProgressBar::chunk {
+    background-color: #00ADB5;
+    margin: 0px;
+}
+QProgressBar#AppProgressBar[phase="installing"]::chunk {
+    background-color: #E69F00;
+}
+QLabel#StripMoreLabel {
+    color: #9db8bd;
+    font-size: 11px;
+}
+QLabel#StripNameLabel {
+    color: #e8e8e8;
+}
+QLabel#StripPhaseLabel {
+    color: #9db8bd;
+}
+QLabel#StripPhaseLabel[phase="installing"] {
+    color: #E69F00;
+}
+QLabel#StripTimeLabel {
+    color: #8a8a8a;
+}
+
 /* Draggable handle between the app list and the log (QSplitter) */
 QSplitter::handle {
     background-color: #333;
