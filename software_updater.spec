@@ -107,11 +107,11 @@ _exe_kwargs = dict(
                         [
                             StringStruct("CompanyName", "Arsenijevic Dev"),
                             StringStruct("FileDescription", "Software Updater"),
-                            StringStruct("FileVersion", "2.1.0"),
+                            StringStruct("FileVersion", "2.1.1"),
                             StringStruct("InternalName", "SoftwareUpdater"),
                             StringStruct("OriginalFilename", "SoftwareUpdater.exe"),
                             StringStruct("ProductName", "Software Updater"),
-                            StringStruct("ProductVersion", "2.1.0"),
+                            StringStruct("ProductVersion", "2.1.1"),
                         ],
                     )
                 ]

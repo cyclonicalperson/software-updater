@@ -12,7 +12,7 @@ Window geometry / splitter / last-tab UI state also live here
 is centralized in this one file next to exclusions.json.
 """
 
-APP_VERSION = "2.1.0"  # keep in sync with software_updater.spec
+APP_VERSION = "2.1.1"  # keep in sync with software_updater.spec
 import json
 import os
 import shutil
