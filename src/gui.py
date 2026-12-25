@@ -951,6 +951,16 @@ class MainWindow(QWidget):
         (flagged apps removed if queued via the elevated helper).
         """
         if gui_functions.is_elevated():
+            # Mirror-image trap: per-user packages cannot be updated from
+            # an elevated context (winget rejects them).
+            user_scope = [a for a in clean_updates
+                          if str((self.config.app_history.get(a.get("id")) or {}).get("outcome", ""))
+                          .startswith("Cannot update from administrator")]
+            if user_scope:
+                names = ", ".join(a["name"] for a in user_scope)
+                self._log(f"<font color='orange'>Pre-flight: {names} are installed per-user and "
+                          f"cannot be updated while elevated - they will likely fail here; "
+                          f"run unelevated for those.</font>")
             return clean_updates
         flagged = [a for a in clean_updates
                    if str((self.config.app_history.get(a.get("id")) or {}).get("outcome", ""))
@@ -1182,12 +1192,26 @@ class MainWindow(QWidget):
                         self._log(
                             f"<font color='orange'><b>Cancelled:</b> {app['name']} {rng} - the installer "
                             f"was cancelled (an elevation/install prompt may have been dismissed).</font>")
+                    elif outcome.startswith("Cannot update from administrator"):
+                        failed += 1
+                        self._set_app_status(app.get("id"), "admin")
+                        self._log(
+                            f"<font color='orange'><b>Wrong context:</b> {app['name']} {rng} - installed "
+                            f"per-user; winget can't update user-scope packages while elevated. "
+                            f"Run Software Updater unelevated for this app.</font>")
+                    elif outcome.startswith("Install technology changed"):
+                        failed += 1
+                        self._set_app_status(app.get("id"), "blocked")
+                        self._log(
+                            f"<font color='yellow'><b>Install technology changed:</b> {app['name']} {rng} - "
+                            f"winget can't upgrade in place. Uninstall the old version "
+                            f"(Settings > Apps), then install the new one.</font>")
                     else:
                         failed += 1
                         self._set_app_status(app.get("id"), "failed")
                         self._log(
                             f"<font color='red'><b>Could not be updated:</b> {app['name']} {rng} - "
-                            f"still shows as updatable.</font>")
+                            f"still shows as updatable. See app.log / double-click for details.</font>")
                 else:
                     verified += 1
                     self._set_app_status(app.get("id"), "verified")
@@ -1424,8 +1448,8 @@ class MainWindow(QWidget):
             self.last_outcomes[app_name.strip()] = status
             kind = ("verified" if status.startswith("Successfully updated")
                     else "pending" if status.startswith("Installer reported")
-                    else "admin" if status.startswith("Needs administrator")
-                    else "blocked" if status.startswith("No applicable")
+                    else "admin" if status.startswith(("Needs administrator", "Cannot update from administrator"))
+                    else "blocked" if status.startswith(("No applicable", "Install technology changed"))
                     else "restart" if status.startswith("Installed (restart")
                     else "failed" if status.startswith(("Could not", "Timed out", "Installation cancelled"))
                     else None)
@@ -1448,9 +1472,10 @@ class MainWindow(QWidget):
         elif "Could not be updated" in message:
             self._log(f"<font color='red'>{message}</font>")
         elif "Needs administrator" in message or "Installation cancelled" in message \
-                or "Timed out" in message or "Installed (restart" in message:
+                or "Timed out" in message or "Installed (restart" in message \
+                or "Cannot update from administrator" in message:
             self._log(f"<font color='orange'>{message}</font>")
-        elif "No applicable upgrade" in message:
+        elif "No applicable upgrade" in message or "Install technology changed" in message:
             self._log(f"<font color='yellow'>{message}</font>")
         else:
             self._log(message)

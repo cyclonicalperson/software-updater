@@ -180,12 +180,12 @@ def test_scope_retry_then_verified(monkeypatch):
 
     async def fake_exec(*cmd, **kw):
         joined = " ".join(cmd)
-        if "--scope" in joined:
-            state["scoped"] = True
-            return FakeProc("Successfully installed", 0)
         if " list " in f" {joined} ":
             ver = "2.0" if state["scoped"] else "1.0"
             return FakeProc(make_table([("App", "A.B", ver, "", "winget")]), 0)
+        if "--scope" in joined:
+            state["scoped"] = True
+            return FakeProc("Successfully installed", 0)
         return FakeProc("Successfully installed", 0)
 
     monkeypatch.setattr(updater.asyncio, "create_subprocess_exec", fake_exec)
@@ -193,6 +193,45 @@ def test_scope_retry_then_verified(monkeypatch):
     app = {"id": "A.B", "name": "App", "available": "2.0"}
     assert asyncio.run(m.winget_update(app)) == m.VERIFIED
     assert state["scoped"]
+
+
+def test_classify_user_scope_admin_and_tech_changed(manager, monkeypatch):
+    proc = FakeProc("The requested operation is not permitted from an administrator "
+                    "context on packages installed within the user scope.", 2316632189)
+    assert run_outcome(manager, monkeypatch, proc) == manager.USER_SCOPE_ADMIN
+    proc = FakeProc("A newer version was found, but the install technology is different "
+                    "from the current version installed.", 2316632206)
+    assert run_outcome(manager, monkeypatch, proc) == manager.TECH_CHANGED
+
+
+def test_classify_cancelled_variants(manager, monkeypatch):
+    assert run_outcome(manager, monkeypatch, FakeProc("Installation abandoned", 1)) == manager.CANCELLED
+    assert run_outcome(manager, monkeypatch,
+                       FakeProc("0x800704c7 : The operation was canceled by the user.", 1)) == manager.CANCELLED
+
+
+def test_no_user_scope_retry_when_not_installed_per_user(monkeypatch):
+    from conftest import make_table
+    calls = []
+    list_old = make_table([("App", "A.B", "1.0", "2.0", "winget")])
+
+    async def fake_exec(*cmd, **kw):
+        joined = " ".join(cmd)
+        calls.append(cmd)
+        if " list " in f" {joined} ":
+            # user-scope query finds nothing (machine-scope install)
+            if "--scope" in joined:
+                return FakeProc("No package found matching input criteria.", 0)
+            return FakeProc(list_old, 0)
+        return FakeProc("Successfully installed", 0)
+
+    monkeypatch.setattr(updater.asyncio, "create_subprocess_exec", fake_exec)
+    m = UpdateManager(1, retry_other_scope=True)
+    app = {"id": "A.B", "name": "App", "available": "2.0"}
+    assert asyncio.run(m.winget_update(app)) == m.SUCCESS
+    # only the scope *query* may carry --scope; no upgrade retry
+    upgrades = [c for c in calls if "upgrade" in c]
+    assert not any("--scope" in c for c in upgrades)
 
 
 def test_fallback_only_when_not_found(manager, monkeypatch):

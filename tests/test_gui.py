@@ -190,6 +190,31 @@ def test_verification_branches(canned, monkeypatch):
     win.close()
 
 
+def test_verification_wrong_context_and_tech_changed(canned, monkeypatch):
+    monkeypatch.setattr(gf, "question", lambda *a, **k: QMessageBox.StandardButton.No)
+    mw, win = make_window(canned)
+    runtime = {"name": "WindowsAppRuntime.2", "id": "Microsoft.WindowsAppRuntime.2",
+               "version": "2.6", "available": "2.7", "source": "winget"}
+    audacity = {"name": "Audacity", "id": "Audacity.Audacity",
+                "version": "3.7.9", "available": "4.0", "source": "winget"}
+    gf.get_installed_apps = lambda: [runtime, audacity]
+    gf.get_upgrade_list = lambda a, e, pinned_ids=None: [runtime, audacity]
+    mw.last_attempted = [
+        {"name": "WindowsAppRuntime.2", "id": "Microsoft.WindowsAppRuntime.2"},
+        {"name": "Audacity", "id": "Audacity.Audacity"},
+    ]
+    mw.last_outcomes = {
+        "WindowsAppRuntime.2": "Cannot update from administrator context (user-scope package)",
+        "Audacity": "Install technology changed (uninstall old version first)",
+    }
+    mw.status_box.clear()
+    mw.on_update_complete()
+    txt = mw.status_box.toPlainText()
+    assert "Wrong context:" in txt and "unelevated" in txt
+    assert "Install technology changed:" in txt and "Uninstall the old version" in txt
+    win.close()
+
+
 def test_delayed_recheck_verified_and_still(canned, monkeypatch):
     monkeypatch.setattr(gf, "question", lambda *a, **k: QMessageBox.StandardButton.No)
     mw, win = make_window(canned)

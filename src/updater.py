@@ -98,9 +98,11 @@ class UpdateManager(QObject):
 
     # Outcomes of a single `winget upgrade` attempt.
     (SUCCESS, NO_UPGRADE, NOT_FOUND, FAILED,
-     NO_APPLICABLE, NEEDS_ADMIN, CANCELLED, RESTART_REQUIRED, TIMEOUT, VERIFIED) = (
+     NO_APPLICABLE, NEEDS_ADMIN, CANCELLED, RESTART_REQUIRED, TIMEOUT, VERIFIED,
+     USER_SCOPE_ADMIN, TECH_CHANGED) = (
         "success", "no_upgrade", "not_found", "failed",
-        "no_applicable", "needs_admin", "cancelled", "restart_required", "timeout", "verified")
+        "no_applicable", "needs_admin", "cancelled", "restart_required", "timeout", "verified",
+        "user_scope_admin", "tech_changed")
 
     async def process_app(self, app):
         """Handle each app update, returning a status the GUI shows verbatim."""
@@ -117,6 +119,8 @@ class UpdateManager(QObject):
                     self.NOT_FOUND: "Could not be updated (package not found by winget)",
                     self.NO_APPLICABLE: "No applicable upgrade found for this system",
                     self.NEEDS_ADMIN: "Needs administrator privileges",
+                    self.USER_SCOPE_ADMIN: "Cannot update from administrator context (user-scope package)",
+                    self.TECH_CHANGED: "Install technology changed (uninstall old version first)",
                     self.CANCELLED: "Installation cancelled",
                     self.RESTART_REQUIRED: "Installed (restart required)",
                     self.TIMEOUT: "Timed out"}.get(
@@ -141,15 +145,20 @@ class UpdateManager(QObject):
         if outcome in (self.SUCCESS, self.RESTART_REQUIRED) and not self.stop_requested:
             if await self._verify_version(app) is True:
                 return self.VERIFIED
-            # Still old (or unknown): retry once with --scope user when
-            # the installer reported success (per-user vs machine).
+            # Still old (or unknown): retry once with --scope user, but only
+            # if the package is actually installed in user scope - retrying
+            # a machine-scope install as user would create a duplicate.
             if outcome == self.SUCCESS and self.retry_other_scope and app.get("available"):
-                logging.info(f"{app.get('name')} not yet at {app['available']}; retrying with --scope user")
-                retry = await self.run_winget_update_option(app, "--id", scope="user")
-                if await self._verify_version(app) is True:
-                    return self.VERIFIED
-                if retry == self.RESTART_REQUIRED:
-                    return retry
+                user_version = await self._installed_version(app, scope="user")
+                if user_version and user_version != app["available"]:
+                    logging.info(f"{app.get('name')} not yet at {app['available']}; retrying with --scope user")
+                    retry = await self.run_winget_update_option(app, "--id", scope="user")
+                    if await self._verify_version(app) is True:
+                        return self.VERIFIED
+                    if retry == self.RESTART_REQUIRED:
+                        return retry
+                else:
+                    logging.info(f"{app.get('name')} not installed in user scope - skipping scope retry")
         return outcome
 
     async def _verify_version(self, app):
@@ -159,11 +168,13 @@ class UpdateManager(QObject):
         current = await self._installed_version(app)
         return None if current is None else current == app["available"]
 
-    async def _installed_version(self, app):
+    async def _installed_version(self, app, scope=None):
         """Version winget currently reports for this id (or None)."""
         try:
             cmd = winget_cmd("list", "--id", app.get("id", ""), "-e",
                              "--accept-source-agreements", "--disable-interactivity")
+            if scope:
+                cmd += ["--scope", scope]
             process = await asyncio.create_subprocess_exec(
                 *cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                 creationflags=subprocess.CREATE_NO_WINDOW)
@@ -239,7 +250,15 @@ class UpdateManager(QObject):
         if "administrator privileges are required" in combined or "0x80073d28" in combined.lower():
             # 0x80073d28: packaged-service registration needs elevation.
             return self.NEEDS_ADMIN
-        if "You cancelled the installation" in combined:
+        if "not permitted from an administrator context" in combined:
+            # Elevated winget cannot touch user-scope packages
+            # (e.g. WindowsAppRuntime installed per-user).
+            return self.USER_SCOPE_ADMIN
+        if "install technology is different" in combined:
+            return self.TECH_CHANGED
+        if "You cancelled the installation" in combined or "Installation abandoned" in combined \
+                or "operation was canceled by the user" in combined \
+                or "operation was cancelled by the user" in combined:
             return self.CANCELLED
         if process.returncode in (3010, 1641):
             # ERROR_SUCCESS_REBOOT_REQUIRED / ERROR_SUCCESS_REBOOT_INITIATED
@@ -250,5 +269,6 @@ class UpdateManager(QObject):
             return self.SUCCESS
         if process.returncode == 0 and "Success" in combined:
             return self.SUCCESS
-        logging.warning(f"Update for {app.get('name', 'Unknown')} failed (rc={process.returncode}): {combined.strip()[:500]}")
+        # Log the tail: installer errors are reported at the end of output.
+        logging.warning(f"Update for {app.get('name', 'Unknown')} failed (rc={process.returncode}): {combined.strip()[-800:]}")
         return self.FAILED
