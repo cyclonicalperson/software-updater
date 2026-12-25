@@ -6,6 +6,11 @@ name: Build
 on:
   workflow_dispatch:
   workflow_call:
+    inputs:
+      ref:
+        description: "Commit/branch/tag to build (empty = caller's ref)"
+        required: false
+        type: string
     secrets:
       SU_SIGN_PFX_B64:
         required: false
@@ -41,6 +46,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ inputs.ref }}
 
       - name: Setup uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
@@ -87,6 +93,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ inputs.ref }}
 
       # these files get released, so never build them from a shared cache
       - name: Setup uv

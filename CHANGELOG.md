@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.1.1]
+- Build/CI maintenance: faster, smaller PyInstaller builds (unused Qt modules excluded), MSIX icons generated with PyQt6 (Pillow dropped).
+- Project migrated to `pyproject.toml` + `uv.lock` with `prek` hooks (lint, lockfile, workflow, tests); app code moved under `src/`.
+- CI hardening: actions pinned to commit hashes, Dependabot weekly updates with cooldown, OSV security scanning.
+- Dependabot bumps: actions/checkout 7, actions/setup-python 7, SignPath action 3.3.
+
 ## [2.1.0]
 - Per-app update timeouts with process termination; restart-required (3010/1641) detection.
 - Winget output pinned to en-US (winget ≥1.30) for locale-independent parsing.

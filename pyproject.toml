@@ -1,6 +1,6 @@
 [project]
 name = "software-updater"
-version = "2.1.0"
+version = "2.1.1"
 description = "GUI software updater for Windows, built on winget"
 readme = "README.md"
 requires-python = "==3.13.*"

@@ -260,7 +260,7 @@ wheels = [
 
 [[package]]
 name = "software-updater"
-version = "2.1.0"
+version = "2.1.1"
 source = { virtual = "." }
 dependencies = [
     { name = "pyqt6" },

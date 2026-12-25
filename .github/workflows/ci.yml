@@ -41,7 +41,7 @@ jobs:
   # no secrets are passed, so builds made here are never signed
   build:
     name: Build
-    uses: $/.github/workflows/build.yml
+    uses: ./.github/workflows/build.yml
     permissions:
       contents: read
       actions: read # declared by build.yml, only used when signing
