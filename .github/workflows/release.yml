@@ -63,6 +63,7 @@ jobs:
       sha: ${{ steps.commit.outputs.sha }}
     steps:
       - name: Checkout
+        # zizmor: ignore[artipacked] credentials must persist so the bump commit can be pushed; this job uploads no artifacts
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -95,7 +96,7 @@ jobs:
     name: Build
     needs: [validate, bump]
     if: ${{ needs.validate.result == 'success' && (needs.bump.result == 'success' || needs.bump.result == 'skipped') }}
-    uses: ./.github/workflows/build.yml
+    uses: $/.github/workflows/build.yml
     with:
       ref: ${{ needs.bump.outputs.sha }}
     permissions:
